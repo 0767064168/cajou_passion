@@ -1,0 +1,957 @@
+/**
+ * ============================================================================
+ * CAJOU PASSION — Couche de Données Unifiée (Supabase + Repli Local)
+ *                  & Moteur de Promotions par Période
+ * ============================================================================
+ */
+(() => {
+  "use strict";
+
+  const LOCAL_KEYS = {
+    store: "cajou_passion_local_store_v2",
+    orders: "cajou_passion_orders_v2",
+    demoSession: "cajou_passion_admin_demo_v2"
+  };
+
+  const deepClone = (v) => JSON.parse(JSON.stringify(v));
+
+  const slugify = (str = "") =>
+    String(str)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || `item-${Date.now()}`;
+
+  /* --------------------------------------------------------------------------
+   * Initialisation Supabase Client
+   * ------------------------------------------------------------------------ */
+  const sbCfg = window.CAJOU_SUPABASE_CONFIG || {};
+  const isSupabaseConfigured = Boolean(
+    sbCfg.url &&
+      sbCfg.anonKey &&
+      /^https?:\/\//i.test(sbCfg.url) &&
+      !sbCfg.url.includes("VOTRE_") &&
+      window.supabase &&
+      typeof window.supabase.createClient === "function"
+  );
+
+  const client = isSupabaseConfigured
+    ? window.supabase.createClient(sbCfg.url, sbCfg.anonKey)
+    : null;
+
+  /* --------------------------------------------------------------------------
+   * Moteurs de Transformation Snake_case <-> CamelCase
+   * ------------------------------------------------------------------------ */
+  function mapSettingsFromDb(row) {
+    const def = window.CAJOU_DEFAULT_CONFIG;
+    if (!row) return { brand: deepClone(def.brand), wave: deepClone(def.wave) };
+    return {
+      brand: {
+        name: row.brand_name || def.brand.name,
+        slogan: row.slogan || def.brand.slogan,
+        description: row.description || def.brand.description,
+        announceText: row.announce_text || def.brand.announceText,
+        heroTitle: row.hero_title || def.brand.heroTitle,
+        heroLead: row.hero_lead || def.brand.heroLead,
+        currency: row.currency || "FCFA",
+        whatsappNumber: row.whatsapp_number || "",
+        displayPhone: row.display_phone || "",
+        email: row.email || "",
+        location: row.location || "Côte d'Ivoire"
+      },
+      wave: {
+        enabled: row.wave_enabled !== false,
+        mode: row.wave_mode || "merchant_link",
+        merchantName: row.wave_merchant_name || row.brand_name || "Cajou Passion",
+        merchantLink: row.wave_merchant_link || "",
+        phoneNumber: row.wave_phone || "",
+        apiEndpoint: row.wave_api_endpoint || "/api/wave/checkout",
+        instructions: row.wave_instructions || def.wave.instructions
+      }
+    };
+  }
+
+  function mapPromoFromDb(r) {
+    return {
+      id: r.id,
+      title: r.title,
+      description: r.description || "",
+      bannerText: r.banner_text || "",
+      scope: r.scope || "all",
+      targetValue: r.target_value || null,
+      discountType: r.discount_type || "percent",
+      discountValue: Number(r.discount_value) || 0,
+      startsAt: r.starts_at,
+      endsAt: r.ends_at,
+      isActive: Boolean(r.is_active)
+    };
+  }
+
+  function mapCouponFromDb(r) {
+    return {
+      id: r.id,
+      code: String(r.code || "").toUpperCase(),
+      description: r.description || "",
+      discountType: r.discount_type || "percent",
+      discountValue: Number(r.discount_value) || 0,
+      minOrderAmount: Number(r.min_order_amount) || 0,
+      maxUses: r.max_uses === null || r.max_uses === undefined ? null : Number(r.max_uses),
+      usesCount: Number(r.uses_count) || 0,
+      startsAt: r.starts_at,
+      endsAt: r.ends_at,
+      isActive: Boolean(r.is_active)
+    };
+  }
+
+  function mapFaqFromDb(r) {
+    return {
+      id: r.id,
+      q: r.question || "",
+      a: r.answer || "",
+      isActive: r.is_active !== false,
+      sortOrder: Number(r.sort_order) || 0
+    };
+  }
+
+  function mapZoneFromDb(r) {
+    return {
+      id: r.id,
+      label: r.label,
+      fee: Number(r.fee) || 0,
+      delay: r.delay || "",
+      isActive: r.is_active !== false,
+      sortOrder: Number(r.sort_order) || 0
+    };
+  }
+
+  function mapOrderFromDb(r) {
+    return {
+      id: r.id,
+      ref: r.order_ref,
+      createdAt: r.created_at,
+      customer: {
+        name: r.customer_name,
+        phone: r.customer_phone,
+        address: r.delivery_address,
+        note: r.delivery_note || ""
+      },
+      zone: { id: r.zone_id || "", label: r.zone_label || "" },
+      items: Array.isArray(r.items) ? r.items : [],
+      subtotal: Number(r.subtotal) || 0,
+      discountTotal: Number(r.discount_total) || 0,
+      couponCode: r.coupon_code || "",
+      couponDiscount: Number(r.coupon_discount) || 0,
+      deliveryFee: Number(r.delivery_fee) || 0,
+      total: Number(r.total) || 0,
+      waveTxRef: r.wave_tx_ref || "",
+      paymentStatus: r.payment_status || "en_attente",
+      orderStatus: r.order_status || "nouvelle"
+    };
+  }
+
+  /* --------------------------------------------------------------------------
+   * Local Store Fallback (pour tester & éditer sans attendre les clés Supabase)
+   * ------------------------------------------------------------------------ */
+  function readLocalStore() {
+    try {
+      const raw = localStorage.getItem(LOCAL_KEYS.store);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.brand && Array.isArray(parsed.products)) {
+          parsed.promotions = Array.isArray(parsed.promotions) ? parsed.promotions : [];
+          parsed.coupons = Array.isArray(parsed.coupons)
+            ? parsed.coupons
+            : deepClone(window.CAJOU_DEFAULT_CONFIG.coupons || []);
+          parsed.faq = Array.isArray(parsed.faq)
+            ? parsed.faq
+            : deepClone(window.CAJOU_DEFAULT_CONFIG.faq || []);
+          parsed.deliveryZones = Array.isArray(parsed.deliveryZones) ? parsed.deliveryZones : [];
+          return parsed;
+        }
+      }
+    } catch {}
+    return deepClone(window.CAJOU_DEFAULT_CONFIG);
+  }
+
+  function writeLocalStore(data) {
+    try {
+      localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(data));
+    } catch (e) {
+      console.warn("Erreur sauvegarde locale:", e);
+    }
+  }
+
+  function readLocalOrders() {
+    try {
+      const raw = localStorage.getItem(LOCAL_KEYS.orders);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeLocalOrders(orders) {
+    try {
+      localStorage.setItem(LOCAL_KEYS.orders, JSON.stringify(orders.slice(0, 200)));
+    } catch {}
+  }
+
+  /* --------------------------------------------------------------------------
+   * Moteur de Promotions par Période
+   * ------------------------------------------------------------------------ */
+  function getPromoStatus(promo, now = new Date()) {
+    if (!promo || !promo.isActive) return "inactive";
+    const start = promo.startsAt ? new Date(promo.startsAt) : null;
+    const end = promo.endsAt ? new Date(promo.endsAt) : null;
+    if (start && now < start) return "scheduled";
+    if (end && now > end) return "expired";
+    return "active";
+  }
+
+  function getActivePromotions(promotions = [], now = new Date()) {
+    return (promotions || []).filter((p) => getPromoStatus(p, now) === "active");
+  }
+
+  function doesPromoApply(promo, product, variant) {
+    if (!promo) return false;
+    if (promo.scope === "all") return true;
+    if (promo.scope === "category") return product && product.category === promo.targetValue;
+    if (promo.scope === "product") return product && product.id === promo.targetValue;
+    if (promo.scope === "variant") return variant && variant.id === promo.targetValue;
+    return false;
+  }
+
+  function computeDiscountedPrice(originalPrice, promo) {
+    const base = Math.max(0, Number(originalPrice) || 0);
+    if (base === 0 || !promo) return { finalPrice: base, savings: 0, label: "" };
+    let savings = 0;
+    let label = "";
+    if (promo.discountType === "percent") {
+      const pct = Math.min(90, Math.max(0, Number(promo.discountValue) || 0));
+      savings = Math.round((base * pct) / 100);
+      label = `-${pct}%`;
+    } else {
+      const fixed = Math.max(0, Number(promo.discountValue) || 0);
+      savings = Math.min(base, fixed);
+      label = `-${fixed.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")} FCFA`;
+    }
+    return {
+      finalPrice: Math.max(0, base - savings),
+      savings,
+      label
+    };
+  }
+
+  function getBestVariantPromo(product, variant, promotions = [], now = new Date()) {
+    const active = getActivePromotions(promotions, now);
+    const base = Math.max(0, Number(variant?.price) || 0);
+    if (base <= 0 || active.length === 0) {
+      return { originalPrice: base, finalPrice: base, savings: 0, promo: null, label: "" };
+    }
+    let best = { originalPrice: base, finalPrice: base, savings: 0, promo: null, label: "" };
+    for (const promo of active) {
+      if (!doesPromoApply(promo, product, variant)) continue;
+      const calc = computeDiscountedPrice(base, promo);
+      if (calc.savings > best.savings) {
+        best = {
+          originalPrice: base,
+          finalPrice: calc.finalPrice,
+          savings: calc.savings,
+          promo,
+          label: calc.label
+        };
+      }
+    }
+    return best;
+  }
+
+  /* --------------------------------------------------------------------------
+   * Moteur de Codes Promo (Coupons)
+   * ------------------------------------------------------------------------ */
+  function getCouponStatus(coupon, now = new Date()) {
+    if (!coupon || !coupon.isActive) return "inactive";
+    if (coupon.maxUses && Number(coupon.usesCount) >= Number(coupon.maxUses)) return "exhausted";
+    const start = coupon.startsAt ? new Date(coupon.startsAt) : null;
+    const end = coupon.endsAt ? new Date(coupon.endsAt) : null;
+    if (start && now < start) return "scheduled";
+    if (end && now > end) return "expired";
+    return "active";
+  }
+
+  function validateCoupon(rawCode, cartSubtotal, coupons = [], now = new Date()) {
+    const code = String(rawCode || "").trim().toUpperCase();
+    if (!code) return { valid: false, error: "Veuillez saisir un code promo." };
+    const found = (coupons || []).find((c) => String(c.code || "").toUpperCase() === code);
+    if (!found) return { valid: false, error: "Code promo introuvable ou inactif." };
+    const st = getCouponStatus(found, now);
+    if (st === "inactive") return { valid: false, error: "Ce code promo n'est pas actif." };
+    if (st === "scheduled") return { valid: false, error: "Ce code promo n'est pas encore valable." };
+    if (st === "expired") return { valid: false, error: "Ce code promo a expiré." };
+    if (st === "exhausted") return { valid: false, error: "Ce code promo a atteint sa limite d'utilisations." };
+    const minAmt = Number(found.minOrderAmount) || 0;
+    if (cartSubtotal < minAmt) {
+      return {
+        valid: false,
+        error: `Commande minimum requise : ${minAmt.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")} FCFA.`
+      };
+    }
+    const calc = computeDiscountedPrice(cartSubtotal, found);
+    return {
+      valid: true,
+      coupon: found,
+      discount: calc.savings,
+      label: calc.label,
+      finalAmount: calc.finalPrice
+    };
+  }
+
+  /* --------------------------------------------------------------------------
+   * Chargement Public / Admin
+   * ------------------------------------------------------------------------ */
+  async function loadStoreData({ includeInactive = false } = {}) {
+    if (!client) {
+      const local = readLocalStore();
+      const rawFaq = local.faq || window.CAJOU_DEFAULT_CONFIG.faq || [];
+      return {
+        source: "local",
+        brand: local.brand,
+        wave: local.wave,
+        faq: (includeInactive ? rawFaq : rawFaq.filter((f) => f.isActive !== false))
+          .slice()
+          .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
+        coupons: includeInactive
+          ? local.coupons || []
+          : (local.coupons || []).filter((c) => c.isActive),
+        deliveryZones: includeInactive
+          ? local.deliveryZones
+          : local.deliveryZones.filter((z) => z.isActive !== false),
+        promotions: includeInactive
+          ? local.promotions
+          : local.promotions.filter((p) => p.isActive),
+        products: (includeInactive
+          ? local.products
+          : local.products.filter((p) => p.isActive !== false)
+        ).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+      };
+    }
+
+    try {
+      const [settingsRes, productsRes, variantsRes, promosRes, zonesRes, couponsRes, faqRes] = await Promise.all([
+        client.from("site_settings").select("*").eq("id", "default").maybeSingle(),
+        client.from("products").select("*").order("sort_order", { ascending: true }),
+        client.from("product_variants").select("*").order("sort_order", { ascending: true }),
+        client.from("promotions").select("*").order("created_at", { ascending: false }),
+        client.from("delivery_zones").select("*").order("sort_order", { ascending: true }),
+        client.from("coupon_codes").select("*").order("created_at", { ascending: false }),
+        client.from("faq_items").select("*").order("sort_order", { ascending: true })
+      ]);
+
+      if (productsRes.error) throw productsRes.error;
+      if (variantsRes.error) throw variantsRes.error;
+
+      const { brand, wave } = mapSettingsFromDb(settingsRes.data);
+      const variantsByProd = {};
+      (variantsRes.data || []).forEach((v) => {
+        if (!variantsByProd[v.product_id]) variantsByProd[v.product_id] = [];
+        variantsByProd[v.product_id].push({
+          id: v.id,
+          label: v.label,
+          weight: v.weight || "",
+          price: Number(v.price) || 0,
+          inStock: v.in_stock !== false,
+          popular: Boolean(v.is_popular),
+          sortOrder: Number(v.sort_order) || 0
+        });
+      });
+
+      let products = (productsRes.data || []).map((p) => ({
+        id: p.id,
+        category: p.category || "pochons",
+        name: p.name,
+        shortTag: p.short_tag || "",
+        badge: p.badge || "",
+        accentColor: p.accent_color || "#E55B0D",
+        intensity: Number(p.intensity) || 0,
+        image: p.image_url || "assets/images/pochon-torrefie.jpg",
+        description: p.description || "",
+        ingredients: p.ingredients || "",
+        isActive: p.is_active !== false,
+        sortOrder: Number(p.sort_order) || 0,
+        variants: variantsByProd[p.id] || []
+      }));
+      if (!includeInactive) products = products.filter((p) => p.isActive);
+
+      let promotions = (promosRes.data || []).map(mapPromoFromDb);
+      if (!includeInactive) promotions = promotions.filter((p) => p.isActive);
+
+      let deliveryZones = (zonesRes.data || []).map(mapZoneFromDb);
+      if (!includeInactive) deliveryZones = deliveryZones.filter((z) => z.isActive);
+
+      let coupons = couponsRes.error ? [] : (couponsRes.data || []).map(mapCouponFromDb);
+      if (!includeInactive) coupons = coupons.filter((c) => c.isActive);
+
+      let faq = faqRes.error || !faqRes.data?.length
+        ? deepClone(window.CAJOU_DEFAULT_CONFIG.faq)
+        : faqRes.data.map(mapFaqFromDb);
+      if (!includeInactive) faq = faq.filter((f) => f.isActive !== false);
+
+      return {
+        source: "supabase",
+        brand,
+        wave,
+        faq,
+        coupons,
+        deliveryZones,
+        promotions,
+        products
+      };
+    } catch (err) {
+      console.error("Erreur lecture Supabase, bascule locale :", err);
+      const local = readLocalStore();
+      return {
+        source: "local-fallback",
+        error: err.message,
+        brand: local.brand,
+        wave: local.wave,
+        faq: (local.faq || window.CAJOU_DEFAULT_CONFIG.faq).filter((f) => includeInactive || f.isActive !== false),
+        coupons: (local.coupons || []).filter((c) => includeInactive || c.isActive),
+        deliveryZones: local.deliveryZones.filter((z) => includeInactive || z.isActive !== false),
+        promotions: local.promotions.filter((p) => includeInactive || p.isActive),
+        products: local.products.filter((p) => includeInactive || p.isActive !== false)
+      };
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+   * Commandes (Création publique + Gestion admin)
+   * ------------------------------------------------------------------------ */
+  async function createOrder(order) {
+    if (client) {
+      const { error } = await client.from("orders").insert({
+        order_ref: order.ref,
+        customer_name: order.customer.name,
+        customer_phone: order.customer.phone,
+        zone_id: order.zone.id || null,
+        zone_label: order.zone.label || "",
+        delivery_address: order.customer.address,
+        delivery_note: order.customer.note || "",
+        items: order.items,
+        subtotal: Math.round(order.subtotal),
+        discount_total: Math.round(order.discountTotal || 0),
+        coupon_code: order.couponCode || "",
+        coupon_discount: Math.round(order.couponDiscount || 0),
+        delivery_fee: Math.round(order.deliveryFee || 0),
+        total: Math.round(order.total),
+        wave_tx_ref: order.waveTxRef || "",
+        payment_status: order.paymentStatus || "en_attente",
+        order_status: "nouvelle"
+      });
+      if (error) {
+        console.warn("Erreur insertion commande Supabase :", error);
+      } else if (order.couponCode) {
+        await client.rpc("increment_coupon_use", { p_code: order.couponCode });
+      }
+    } else if (order.couponCode) {
+      const store = readLocalStore();
+      const cIdx = (store.coupons || []).findIndex(
+        (c) => String(c.code || "").toUpperCase() === String(order.couponCode).toUpperCase()
+      );
+      if (cIdx !== -1) {
+        store.coupons[cIdx].usesCount = (Number(store.coupons[cIdx].usesCount) || 0) + 1;
+        writeLocalStore(store);
+      }
+    }
+    // Conserve toujours une trace locale
+    const history = readLocalOrders();
+    history.unshift({
+      ...order,
+      paymentStatus: order.paymentStatus || "en_attente",
+      orderStatus: "nouvelle"
+    });
+    writeLocalOrders(history);
+    return order;
+  }
+
+  async function listOrders() {
+    if (client) {
+      const { data, error } = await client
+        .from("orders")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return (data || []).map(mapOrderFromDb);
+    }
+    return readLocalOrders();
+  }
+
+  async function updateOrderStatus(orderRefOrId, patch) {
+    if (client) {
+      const dbPatch = {};
+      if (patch.orderStatus) dbPatch.order_status = patch.orderStatus;
+      if (patch.paymentStatus) dbPatch.payment_status = patch.paymentStatus;
+      const { error } = await client
+        .from("orders")
+        .update(dbPatch)
+        .or(`id.eq.${orderRefOrId},order_ref.eq.${orderRefOrId}`);
+      if (error) throw error;
+      return;
+    }
+    const orders = readLocalOrders();
+    const idx = orders.findIndex((o) => o.id === orderRefOrId || o.ref === orderRefOrId);
+    if (idx !== -1) {
+      orders[idx] = { ...orders[idx], ...patch };
+      writeLocalOrders(orders);
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+   * Auth Admin (Supabase Auth ou Mode Aperçu local)
+   * ------------------------------------------------------------------------ */
+  async function getSession() {
+    if (!client) {
+      const demo = localStorage.getItem(LOCAL_KEYS.demoSession);
+      return demo ? { mode: "local", email: "apercu@cajoupassion.ci" } : null;
+    }
+    const { data } = await client.auth.getSession();
+    if (!data?.session?.user) return null;
+    return {
+      mode: "supabase",
+      user: data.session.user,
+      email: data.session.user.email
+    };
+  }
+
+  async function signIn(email, password) {
+    if (!client) throw new Error("Supabase n'est pas encore configuré dans js/supabase-config.js");
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    // Vérifie si l'utilisateur est bien enregistré comme admin dans admin_profiles
+    const { data: profile, error: profErr } = await client
+      .from("admin_profiles")
+      .select("role, full_name")
+      .eq("user_id", data.user.id)
+      .maybeSingle();
+    if (profErr || !profile) {
+      await client.auth.signOut();
+      throw new Error(
+        "Ce compte n'est pas encore autorisé comme administrateur. Ajoutez son UUID dans la table `admin_profiles` (voir supabase/schema.sql)."
+      );
+    }
+    return { mode: "supabase", user: data.user, email: data.user.email, profile };
+  }
+
+  function enterLocalDemo() {
+    localStorage.setItem(LOCAL_KEYS.demoSession, "1");
+    return { mode: "local", email: "apercu@cajoupassion.ci" };
+  }
+
+  async function signOut() {
+    localStorage.removeItem(LOCAL_KEYS.demoSession);
+    if (client) await client.auth.signOut();
+  }
+
+  /* --------------------------------------------------------------------------
+   * CRUD Admin — Produits & Variantes
+   * ------------------------------------------------------------------------ */
+  async function saveProduct(product) {
+    const cleanId = product.id ? slugify(product.id) : slugify(product.name);
+    const normalized = {
+      ...product,
+      id: cleanId,
+      variants: (product.variants || []).map((v, idx) => ({
+        id: v.id ? slugify(v.id) : `${cleanId}-${slugify(v.weight || v.label || idx)}`,
+        label: v.label || `Format ${v.weight || idx + 1}`,
+        weight: v.weight || "",
+        price: Math.max(0, Math.round(Number(v.price) || 0)),
+        inStock: v.inStock !== false,
+        popular: Boolean(v.popular),
+        sortOrder: idx + 1
+      }))
+    };
+
+    if (client) {
+      const { error: prodErr } = await client.from("products").upsert({
+        id: normalized.id,
+        category: normalized.category || "pochons",
+        name: normalized.name,
+        short_tag: normalized.shortTag || "",
+        badge: normalized.badge || "",
+        accent_color: normalized.accentColor || "#E55B0D",
+        intensity: Number(normalized.intensity) || 0,
+        image_url: normalized.image || "",
+        description: normalized.description || "",
+        ingredients: normalized.ingredients || "",
+        is_active: normalized.isActive !== false,
+        sort_order: Number(normalized.sortOrder) || 0
+      });
+      if (prodErr) throw prodErr;
+
+      // Sync variants : supprime ceux retirés puis upsert les restants
+      const { data: existing } = await client
+        .from("product_variants")
+        .select("id")
+        .eq("product_id", normalized.id);
+      const keepIds = new Set(normalized.variants.map((v) => v.id));
+      const toDelete = (existing || []).map((e) => e.id).filter((id) => !keepIds.has(id));
+      if (toDelete.length > 0) {
+        await client.from("product_variants").delete().in("id", toDelete);
+      }
+
+      if (normalized.variants.length > 0) {
+        const { error: varErr } = await client.from("product_variants").upsert(
+          normalized.variants.map((v) => ({
+            id: v.id,
+            product_id: normalized.id,
+            label: v.label,
+            weight: v.weight,
+            price: v.price,
+            in_stock: v.inStock,
+            is_popular: v.popular,
+            sort_order: v.sortOrder
+          }))
+        );
+        if (varErr) throw varErr;
+      }
+      return normalized;
+    }
+
+    const store = readLocalStore();
+    const idx = store.products.findIndex((p) => p.id === normalized.id);
+    if (idx === -1) store.products.push(normalized);
+    else store.products[idx] = normalized;
+    writeLocalStore(store);
+    return normalized;
+  }
+
+  async function deleteProduct(productId) {
+    if (client) {
+      const { error } = await client.from("products").delete().eq("id", productId);
+      if (error) throw error;
+      return;
+    }
+    const store = readLocalStore();
+    store.products = store.products.filter((p) => p.id !== productId);
+    writeLocalStore(store);
+  }
+
+  async function uploadProductImage(file) {
+    if (!file) throw new Error("Aucun fichier sélectionné");
+    if (client) {
+      const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
+      const fileName = `${Date.now()}-${slugify(file.name.replace(/\.[^.]+$/, ""))}.${ext}`;
+      const bucket = sbCfg.storageBucket || "product-images";
+      const { error } = await client.storage.from(bucket).upload(fileName, file, {
+        cacheControl: "3600",
+        upsert: false
+      });
+      if (error) throw error;
+      const { data } = client.storage.from(bucket).getPublicUrl(fileName);
+      return data.publicUrl;
+    }
+    // En mode aperçu local : convertit en data URL compressé pour prévisualisation instantanée
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("Impossible de lire l'image"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /* --------------------------------------------------------------------------
+   * CRUD Admin — Promotions
+   * ------------------------------------------------------------------------ */
+  async function savePromotion(promo) {
+    const payload = {
+      id: promo.id || undefined,
+      title: promo.title,
+      description: promo.description || "",
+      bannerText: promo.bannerText || "",
+      scope: promo.scope || "all",
+      targetValue: promo.scope === "all" ? null : promo.targetValue || null,
+      discountType: promo.discountType || "percent",
+      discountValue: Math.max(1, Math.round(Number(promo.discountValue) || 0)),
+      startsAt: new Date(promo.startsAt).toISOString(),
+      endsAt: new Date(promo.endsAt).toISOString(),
+      isActive: promo.isActive !== false
+    };
+
+    if (client) {
+      const row = {
+        title: payload.title,
+        description: payload.description,
+        banner_text: payload.bannerText,
+        scope: payload.scope,
+        target_value: payload.targetValue,
+        discount_type: payload.discountType,
+        discount_value: payload.discountValue,
+        starts_at: payload.startsAt,
+        ends_at: payload.endsAt,
+        is_active: payload.isActive
+      };
+      if (payload.id && /^[0-9a-f-]{36}$/i.test(payload.id)) {
+        const { data, error } = await client
+          .from("promotions")
+          .update(row)
+          .eq("id", payload.id)
+          .select()
+          .single();
+        if (error) throw error;
+        return mapPromoFromDb(data);
+      }
+      const { data, error } = await client.from("promotions").insert(row).select().single();
+      if (error) throw error;
+      return mapPromoFromDb(data);
+    }
+
+    const store = readLocalStore();
+    store.promotions = Array.isArray(store.promotions) ? store.promotions : [];
+    const finalId = payload.id || `promo-${Date.now()}`;
+    const saved = { ...payload, id: finalId };
+    const idx = store.promotions.findIndex((p) => p.id === finalId);
+    if (idx === -1) store.promotions.unshift(saved);
+    else store.promotions[idx] = saved;
+    writeLocalStore(store);
+    return saved;
+  }
+
+  async function deletePromotion(promoId) {
+    if (client) {
+      const { error } = await client.from("promotions").delete().eq("id", promoId);
+      if (error) throw error;
+      return;
+    }
+    const store = readLocalStore();
+    store.promotions = (store.promotions || []).filter((p) => p.id !== promoId);
+    writeLocalStore(store);
+  }
+
+  /* --------------------------------------------------------------------------
+   * CRUD Admin — Zones de livraison
+   * ------------------------------------------------------------------------ */
+  async function saveDeliveryZones(zones) {
+    const cleaned = zones.map((z, idx) => ({
+      id: z.id ? slugify(z.id) : slugify(z.label || `zone-${idx + 1}`),
+      label: z.label,
+      fee: Math.max(0, Math.round(Number(z.fee) || 0)),
+      delay: z.delay || "",
+      isActive: z.isActive !== false,
+      sortOrder: idx + 1
+    }));
+
+    if (client) {
+      const { data: existing } = await client.from("delivery_zones").select("id");
+      const keep = new Set(cleaned.map((z) => z.id));
+      const toDelete = (existing || []).map((e) => e.id).filter((id) => !keep.has(id));
+      if (toDelete.length > 0) {
+        await client.from("delivery_zones").delete().in("id", toDelete);
+      }
+      if (cleaned.length > 0) {
+        const { error } = await client.from("delivery_zones").upsert(
+          cleaned.map((z) => ({
+            id: z.id,
+            label: z.label,
+            fee: z.fee,
+            delay: z.delay,
+            is_active: z.isActive,
+            sort_order: z.sortOrder
+          }))
+        );
+        if (error) throw error;
+      }
+      return cleaned;
+    }
+
+    const store = readLocalStore();
+    store.deliveryZones = cleaned;
+    writeLocalStore(store);
+    return cleaned;
+  }
+
+  /* --------------------------------------------------------------------------
+   * CRUD Admin — Paramètres Généraux du Site & Wave Business
+   * ------------------------------------------------------------------------ */
+  async function saveSettings(brand, wave) {
+    if (client) {
+      const { error } = await client.from("site_settings").upsert({
+        id: "default",
+        brand_name: brand.name,
+        slogan: brand.slogan,
+        description: brand.description,
+        announce_text: brand.announceText || "",
+        hero_title: brand.heroTitle || "",
+        hero_lead: brand.heroLead || "",
+        currency: brand.currency || "FCFA",
+        whatsapp_number: brand.whatsappNumber || "",
+        display_phone: brand.displayPhone || "",
+        email: brand.email || "",
+        location: brand.location || "Côte d'Ivoire",
+        wave_enabled: wave.enabled !== false,
+        wave_mode: wave.mode || "merchant_link",
+        wave_merchant_name: wave.merchantName || brand.name,
+        wave_merchant_link: wave.merchantLink || "",
+        wave_phone: wave.phoneNumber || "",
+        wave_api_endpoint: wave.apiEndpoint || "/api/wave/checkout",
+        wave_instructions: wave.instructions || ""
+      });
+      if (error) throw error;
+      return;
+    }
+
+    const store = readLocalStore();
+    store.brand = { ...store.brand, ...brand };
+    store.wave = { ...store.wave, ...wave };
+    writeLocalStore(store);
+  }
+
+  /* --------------------------------------------------------------------------
+   * CRUD Admin — Codes Promo (Coupons)
+   * ------------------------------------------------------------------------ */
+  async function saveCoupon(coupon) {
+    const cleanCode = String(coupon.code || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+    if (!cleanCode) throw new Error("Le code promo est obligatoire.");
+
+    const payload = {
+      id: coupon.id || undefined,
+      code: cleanCode,
+      description: coupon.description || "",
+      discountType: coupon.discountType || "percent",
+      discountValue: Math.max(1, Math.round(Number(coupon.discountValue) || 0)),
+      minOrderAmount: Math.max(0, Math.round(Number(coupon.minOrderAmount) || 0)),
+      maxUses:
+        coupon.maxUses === "" || coupon.maxUses === null || coupon.maxUses === undefined
+          ? null
+          : Math.max(1, Math.round(Number(coupon.maxUses))),
+      usesCount: Math.max(0, Math.round(Number(coupon.usesCount) || 0)),
+      startsAt: new Date(coupon.startsAt).toISOString(),
+      endsAt: new Date(coupon.endsAt).toISOString(),
+      isActive: coupon.isActive !== false
+    };
+
+    if (client) {
+      const row = {
+        code: payload.code,
+        description: payload.description,
+        discount_type: payload.discountType,
+        discount_value: payload.discountValue,
+        min_order_amount: payload.minOrderAmount,
+        max_uses: payload.maxUses,
+        starts_at: payload.startsAt,
+        ends_at: payload.endsAt,
+        is_active: payload.isActive
+      };
+      if (payload.id && /^[0-9a-f-]{36}$/i.test(payload.id)) {
+        const { data, error } = await client
+          .from("coupon_codes")
+          .update(row)
+          .eq("id", payload.id)
+          .select()
+          .single();
+        if (error) throw error;
+        return mapCouponFromDb(data);
+      }
+      const { data, error } = await client.from("coupon_codes").insert(row).select().single();
+      if (error) throw error;
+      return mapCouponFromDb(data);
+    }
+
+    const store = readLocalStore();
+    store.coupons = Array.isArray(store.coupons) ? store.coupons : [];
+    const finalId = payload.id || `coupon-${Date.now()}`;
+    const dup = store.coupons.find(
+      (c) => c.code.toUpperCase() === cleanCode && c.id !== finalId
+    );
+    if (dup) throw new Error(`Le code promo « ${cleanCode} » existe déjà.`);
+    const saved = { ...payload, id: finalId };
+    const idx = store.coupons.findIndex((c) => c.id === finalId);
+    if (idx === -1) store.coupons.unshift(saved);
+    else store.coupons[idx] = saved;
+    writeLocalStore(store);
+    return saved;
+  }
+
+  async function deleteCoupon(couponId) {
+    if (client) {
+      const { error } = await client.from("coupon_codes").delete().eq("id", couponId);
+      if (error) throw error;
+      return;
+    }
+    const store = readLocalStore();
+    store.coupons = (store.coupons || []).filter((c) => c.id !== couponId);
+    writeLocalStore(store);
+  }
+
+  /* --------------------------------------------------------------------------
+   * CRUD Admin — FAQ
+   * ------------------------------------------------------------------------ */
+  async function saveFaqItems(items) {
+    const cleaned = (items || [])
+      .filter((f) => String(f.q || "").trim() && String(f.a || "").trim())
+      .map((f, idx) => ({
+        id: f.id ? slugify(f.id) : `faq-${Date.now()}-${idx + 1}`,
+        q: String(f.q).trim(),
+        a: String(f.a).trim(),
+        isActive: f.isActive !== false,
+        sortOrder: idx + 1
+      }));
+
+    if (client) {
+      const { data: existing } = await client.from("faq_items").select("id");
+      const keep = new Set(cleaned.map((f) => f.id));
+      const toDelete = (existing || []).map((e) => e.id).filter((id) => !keep.has(id));
+      if (toDelete.length > 0) {
+        await client.from("faq_items").delete().in("id", toDelete);
+      }
+      if (cleaned.length > 0) {
+        const { error } = await client.from("faq_items").upsert(
+          cleaned.map((f) => ({
+            id: f.id,
+            question: f.q,
+            answer: f.a,
+            is_active: f.isActive,
+            sort_order: f.sortOrder
+          }))
+        );
+        if (error) throw error;
+      }
+      return cleaned;
+    }
+
+    const store = readLocalStore();
+    store.faq = cleaned;
+    writeLocalStore(store);
+    return cleaned;
+  }
+
+  window.CajouStore = {
+    isSupabaseConfigured,
+    client,
+    slugify,
+    loadStoreData,
+    createOrder,
+    listOrders,
+    updateOrderStatus,
+    getSession,
+    signIn,
+    enterLocalDemo,
+    signOut,
+    saveProduct,
+    deleteProduct,
+    uploadProductImage,
+    savePromotion,
+    deletePromotion,
+    saveCoupon,
+    deleteCoupon,
+    saveFaqItems,
+    saveDeliveryZones,
+    saveSettings,
+    // Promo & Coupon Engine
+    getPromoStatus,
+    getActivePromotions,
+    getBestVariantPromo,
+    getCouponStatus,
+    validateCoupon,
+    computeDiscountedPrice
+  };
+})();

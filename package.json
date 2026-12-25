@@ -1,0 +1,12 @@
+{
+  "name": "cajou-passion-shop",
+  "version": "1.0.0",
+  "description": "Boutique e-commerce premium Cajou Passion avec intégration Wave Business",
+  "private": true,
+  "scripts": {
+    "start": "node server/wave-checkout.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

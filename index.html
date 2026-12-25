@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cajou Passion — Le cajou autrement ! | Amandes, Pâte &amp; Beurre de Cajou</title>
+  <meta name="description" content="Commandez vos amandes de cajou artisanales (Piment, Poivre, Curcuma, Torréfié, Simple) en pochons de 100g et 500g, ainsi que notre pâte et beurre d'amande de cajou. Paiement sécurisé Wave Business." />
+  <link rel="icon" type="image/jpeg" href="assets/images/logo-cajou-passion.jpg" />
+
+  <!-- Typography: Fraunces (Display Serif) + Plus Jakarta Sans (Clean UI) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+
+  <!-- Announcement Bar -->
+  <div class="announce-bar" id="announceBar" role="region" aria-label="Informations boutique">
+    <span id="announceText">Torréfaction artisanale en petits lots • Paiement instantané Wave Business • Livraison partout en Côte d'Ivoire</span>
+  </div>
+
+  <!-- Live Active Promotion Banner (shown automatically during promo periods) -->
+  <div class="promo-strip" id="promoStrip" role="status" aria-live="polite"></div>
+
+  <!-- Sticky Header -->
+  <header class="site-header" id="siteHeader">
+    <div class="container header-inner">
+      <a href="#accueil" class="brand-link" aria-label="Accueil Cajou Passion">
+        <span class="brand-logo-wrap">
+          <img src="assets/images/logo-cajou-passion.jpg" alt="Logo Cajou Passion" width="50" height="50" />
+        </span>
+        <span class="brand-text">
+          <span class="brand-name" data-brand="name">Cajou Passion</span>
+          <span class="brand-tagline" data-brand="slogan">Le cajou autrement !</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="Navigation principale">
+        <a href="#boutique">Boutique</a>
+        <a href="#savoir-faire">Notre Savoir-Faire</a>
+        <a href="#commander">Paiement Wave</a>
+        <a href="#faq">Questions</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="cart-trigger" id="openCartBtn" type="button" aria-label="Ouvrir le panier">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="9" cy="21" r="1"></circle>
+            <circle cx="20" cy="21" r="1"></circle>
+            <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
+          </svg>
+          <span class="cart-trigger-label">Panier</span>
+          <span class="cart-badge tabular" id="headerCartCount">0</span>
+        </button>
+
+        <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Menu mobile" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Navigation Drawer -->
+  <aside class="mobile-nav" id="mobileNav" aria-label="Menu mobile">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;padding-bottom:0.85rem;border-bottom:1px solid var(--border);">
+      <span style="font-family:var(--font-display);font-weight:700;font-size:1.25rem;color:var(--ink-espresso);" data-brand="name">Cajou Passion</span>
+      <button class="icon-close" id="closeMobileNav" type="button" aria-label="Fermer le menu">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+      </button>
+    </div>
+    <a href="#boutique" class="mobile-nav-link">Boutique &amp; Saveurs</a>
+    <a href="#tartinables" class="mobile-nav-link">Pâte &amp; Beurre d'amande</a>
+    <a href="#savoir-faire" class="mobile-nav-link">Notre Savoir-Faire</a>
+    <a href="#commander" class="mobile-nav-link">Paiement Wave Business</a>
+    <a href="#faq" class="mobile-nav-link">Questions fréquentes</a>
+    <div style="margin-top:auto;padding-top:1rem;border-top:1px solid var(--border);">
+      <button class="btn btn-primary btn-block" type="button" id="mobileOpenCartBtn">Voir mon panier</button>
+    </div>
+  </aside>
+
+  <main>
+    <!-- Hero Section -->
+    <section class="hero" id="accueil">
+      <div class="hero-media">
+        <img src="assets/images/hero-cajou.jpg?v=2" alt="Pochons kraft Cajou Passion remplis d'amandes de cajou dorées et épicées" />
+      </div>
+      <div class="hero-scrim" aria-hidden="true"></div>
+
+      <div class="container hero-inner">
+        <div>
+          <span class="eyebrow">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.9 6.9L22 9.7l-5.3 4.6L18.2 22 12 18.2 5.8 22l1.5-7.7L2 9.7l7.1-.8L12 2z"/></svg>
+            <span data-brand="slogan">Le cajou autrement !</span>
+          </span>
+          <h1 id="heroTitle">L'amande de cajou <em>croquante</em>, sublimée au naturel.</h1>
+          <p class="hero-lead" id="heroLead">
+            Découvrez nos pochons kraft fraîcheur en <strong>100g</strong> et <strong>500g</strong> — Piment, Poivre, Curcuma, Torréfié &amp; Simple — ainsi que notre pâte et beurre d'amande préparés artisanalement.
+          </p>
+
+          <div class="hero-cta-row">
+            <a href="#boutique" class="btn btn-primary">
+              Composer ma commande
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+            </a>
+            <a href="#commander" class="btn btn-outline-light">
+              Paiement Wave Business
+            </a>
+          </div>
+
+          <div class="hero-trust">
+            <span class="hero-trust-item">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              100% naturel &amp; sans additif
+            </span>
+            <span class="hero-trust-item">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+              Wave Business accepté
+            </span>
+            <span class="hero-trust-item">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              Partout en Côte d'Ivoire
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Value Pillars Strip -->
+    <section class="pillars-strip" aria-label="Nos engagements">
+      <div class="container pillars-grid">
+        <div class="pillar">
+          <div class="pillar-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>
+          </div>
+          <div>
+            <h3>Ingrédients purs</h3>
+            <p>Noix entières &amp; épices naturelles</p>
+          </div>
+        </div>
+        <div class="pillar">
+          <div class="pillar-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          </div>
+          <div>
+            <h3>Pochons kraft zip</h3>
+            <p>Croquant préservé en 100g &amp; 500g</p>
+          </div>
+        </div>
+        <div class="pillar">
+          <div class="pillar-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+          </div>
+          <div>
+            <h3>Wave Business</h3>
+            <p>Paiement simple, rapide et fiable</p>
+          </div>
+        </div>
+        <div class="pillar">
+          <div class="pillar-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+          </div>
+          <div>
+            <h3>Livraison express</h3>
+            <p>Suivi direct par WhatsApp</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Boutique / Interactive Catalog Grid -->
+    <section class="section" id="boutique">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">Boutique en ligne</span>
+            <h2 class="section-title">Composez votre sélection</h2>
+            <p class="section-desc">
+              Utilisez les boutons <strong>+</strong> et <strong>−</strong> directement sur chaque format (100g, 500g, pâte et beurre) pour ajuster vos quantités, puis validez votre panier en un clic avec Wave Business.
+            </p>
+          </div>
+        </div>
+
+        <div class="catalog-toolbar">
+          <div class="filter-tabs" role="tablist" aria-label="Filtrer le catalogue">
+            <button class="filter-tab active" type="button" data-filter="all" role="tab" aria-selected="true">Tous les produits</button>
+            <button class="filter-tab" type="button" data-filter="pochons" role="tab" aria-selected="false">Pochons (5 saveurs)</button>
+            <button class="filter-tab" type="button" data-filter="tartinables" role="tab" aria-selected="false">Pâte &amp; Beurre</button>
+          </div>
+
+          <div class="catalog-hint">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <span>Votre panier se met à jour <strong>instantanément</strong></span>
+          </div>
+        </div>
+
+        <!-- Rendered dynamically by js/app.js -->
+        <div id="catalogContainer"></div>
+      </div>
+    </section>
+
+    <!-- Editorial Split Section: Notre Savoir-Faire -->
+    <section class="section section-parchment" id="savoir-faire">
+      <div class="container craft-grid">
+        <div class="craft-media reveal">
+          <div class="craft-img-frame">
+            <img src="assets/images/savoir-faire.jpg" alt="Torréfaction artisanale d'amandes de cajou dorées dans une bassine en cuivre" loading="lazy" />
+          </div>
+          <div class="craft-floating-card">
+            <div class="craft-floating-num tabular">5</div>
+            <div class="craft-floating-text">saveurs signature &amp; 2 créations tartinables 100% cajou</div>
+          </div>
+        </div>
+
+        <div class="reveal">
+          <span class="section-kicker">Notre Savoir-Faire</span>
+          <h2 class="section-title">De la récolte au pochon, l'exigence du goût vrai.</h2>
+          <p class="section-desc">
+            Chez <strong data-brand="name">Cajou Passion</strong>, chaque lot est soigneusement trié pour ne conserver que les plus belles amandes entières, puis torréfié lentement pour libérer toute leur richesse aromatique.
+          </p>
+
+          <div class="craft-list">
+            <div class="craft-list-item">
+              <span class="craft-check" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              </span>
+              <div>
+                <h4>Sélection rigoureuse des calibres</h4>
+                <p>Des amandes charnues et croquantes, récoltées localement auprès de producteurs engagés.</p>
+              </div>
+            </div>
+            <div class="craft-list-item">
+              <span class="craft-check" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              </span>
+              <div>
+                <h4>Épices authentiques &amp; dosages équilibrés</h4>
+                <p>Piment parfumé, poivre noir concassé et curcuma pur sans arôme artificiel ni conservateur.</p>
+              </div>
+            </div>
+            <div class="craft-list-item">
+              <span class="craft-check" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              </span>
+              <div>
+                <h4>Emballage kraft hermétique refermable</h4>
+                <p>Notre pochon à fenêtre transparente protège le croquant tout en laissant admirer la qualité des noix.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="origin-seal" aria-label="Origine certifiée La Maison du Cajou">
+            <img src="assets/images/logo-maison-du-cajou.jpg" alt="Logo La Maison du Cajou — L'Art des Saveurs Africaines" class="origin-seal-img" loading="lazy" />
+            <div>
+              <span class="origin-seal-label">Origine certifiée</span>
+              <p class="origin-seal-text">Nos pochons et pots sont issus de <strong>La Maison du Cajou</strong> — <em>L'Art des Saveurs Africaines</em>.</p>
+            </div>
+          </div>
+
+          <a href="#boutique" class="btn btn-dark">Découvrir les formats 100g &amp; 500g</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- How to Order + Wave Business Highlight -->
+    <section class="section" id="commander">
+      <div class="container">
+        <div class="section-head-center reveal">
+          <span class="section-kicker">Simple &amp; Rapide</span>
+          <h2 class="section-title">Commandez en 3 étapes avec Wave Business</h2>
+          <p class="section-desc" style="margin-inline:auto;">
+            Un parcours fluide pensé pour mobile et ordinateur, sans création de compte compliquée.
+          </p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card reveal">
+            <div class="step-num">01</div>
+            <h3>Choisissez vos saveurs</h3>
+            <p>Cliquez simplement sur <strong>+</strong> ou <strong>−</strong> sur chaque pochon (100g / 500g), pot de pâte ou pot de beurre pour composer votre panier sur-mesure.</p>
+          </article>
+          <article class="step-card reveal">
+            <div class="step-num">02</div>
+            <h3>Réglez via Wave Business</h3>
+            <p>Renseignez votre lieu de livraison et payez instantanément via notre lien marchand Wave Business sécurisé ou par transfert vers notre numéro professionnel.</p>
+          </article>
+          <article class="step-card reveal">
+            <div class="step-num">03</div>
+            <h3>Recevez chez vous</h3>
+            <p>Envoyez votre récapitulatif pré-rempli sur WhatsApp et recevez votre commande fraîchement emballée sous 24h à 48h.</p>
+          </article>
+        </div>
+
+        <div class="wave-highlight-bar reveal">
+          <div class="wave-brand-pill">
+            <span class="wave-logo-mark" aria-hidden="true">W</span>
+            <div>
+              <h4>Paiement sécurisé Wave Business</h4>
+              <p id="waveHighlightSubtitle">Compte marchand vérifié • Zéro frais cachés • Confirmation rapide</p>
+            </div>
+          </div>
+          <button class="btn btn-wave" type="button" id="openCheckoutFromBanner">
+            Valider mon panier maintenant
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section section-parchment" id="faq">
+      <div class="container">
+        <div class="section-head-center reveal">
+          <span class="section-kicker">Questions fréquentes</span>
+          <h2 class="section-title">Tout savoir avant de commander</h2>
+        </div>
+
+        <div class="faq-list" id="faqList"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <div class="footer-brand">
+            <span class="brand-logo-wrap">
+              <img src="assets/images/logo-cajou-passion.jpg" alt="Cajou Passion" width="56" height="56" />
+            </span>
+            <div>
+              <div class="brand-name" data-brand="name">Cajou Passion</div>
+              <div class="brand-tagline" data-brand="slogan">Le cajou autrement !</div>
+            </div>
+          </div>
+          <p class="footer-about" data-brand="description">
+            Amandes de cajou sélectionnées à la main, torréfiées avec soin en petits lots et sublimées par des épices naturelles.
+          </p>
+          <span class="footer-wave-badge">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            Paiements Wave Business
+          </span>
+        </div>
+
+        <div class="footer-col">
+          <h4>Catalogue</h4>
+          <ul class="footer-links">
+            <li><a href="#boutique" data-jump-filter="pochons">Cajou au Piment</a></li>
+            <li><a href="#boutique" data-jump-filter="pochons">Cajou au Poivre</a></li>
+            <li><a href="#boutique" data-jump-filter="pochons">Cajou au Curcuma</a></li>
+            <li><a href="#boutique" data-jump-filter="pochons">Cajou Torréfié &amp; Simple</a></li>
+            <li><a href="#boutique" data-jump-filter="tartinables">Pâte &amp; Beurre d'amande</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>Informations</h4>
+          <ul class="footer-links">
+            <li><a href="#savoir-faire">Notre Savoir-Faire</a></li>
+            <li><a href="#commander">Livraison &amp; Wave</a></li>
+            <li><a href="#faq">Questions fréquentes</a></li>
+            <li><button type="button" id="footerOpenCartBtn">Ouvrir mon panier</button></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>Contact &amp; Commandes</h4>
+          <ul class="footer-links">
+            <li id="footerPhone">+225 07 00 00 00 00</li>
+            <li id="footerEmail">commandes@cajoupassion.ci</li>
+            <li id="footerLocation">Abidjan, Côte d'Ivoire</li>
+            <li style="margin-top:0.5rem;">
+              <a href="#" id="footerWhatsappLink" class="btn btn-whatsapp btn-sm" target="_blank" rel="noopener">
+                Écrire sur WhatsApp
+              </a>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© <span id="yearNow"></span> <strong data-brand="name">Cajou Passion</strong>. Tous droits réservés.</span>
+        <a href="admin.html" class="admin-link-btn" id="openAdminBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Espace Admin
+        </a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Sticky Bottom Floating Cart Summary -->
+  <div class="floating-cart-bar" id="floatingCartBar" role="status" aria-live="polite">
+    <div class="floating-summary">
+      <span class="floating-count tabular" id="floatingCartCount">0</span>
+      <div class="floating-text">
+        <small id="floatingCartLabel">0 article sélectionné</small>
+        <strong class="tabular" id="floatingCartTotal">0 FCFA</strong>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-sm" type="button" id="floatingOpenCartBtn">
+      Voir le panier &amp; payer
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+  </div>
+
+  <!-- Global Backdrop Overlay -->
+  <div class="overlay" id="globalOverlay" aria-hidden="true"></div>
+
+  <!-- Slide-Over Cart Drawer -->
+  <aside class="cart-drawer" id="cartDrawer" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="cartDrawerTitle">
+    <div class="drawer-header">
+      <div>
+        <h2 id="cartDrawerTitle">Votre panier</h2>
+        <div class="drawer-sub" id="cartDrawerSub">Ajustez vos quantités avant de valider</div>
+      </div>
+      <button class="icon-close" id="closeCartBtn" type="button" aria-label="Fermer le panier">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="cartDrawerBody"></div>
+    <div class="drawer-footer" id="cartDrawerFooter"></div>
+  </aside>
+
+  <!-- Checkout / Wave Business Modal -->
+  <div class="modal" id="checkoutModal" role="dialog" aria-modal="true" aria-labelledby="checkoutModalTitle">
+    <div class="modal-backdrop" data-close-modal="checkoutModal"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="checkoutModalTitle">Valider ma commande</h2>
+          <div class="drawer-sub">Livraison &amp; paiement sécurisé Wave Business</div>
+        </div>
+        <button class="icon-close" type="button" data-close-modal="checkoutModal" aria-label="Fermer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="checkoutModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- Supabase SDK + Configuration + Store Service -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/store-service.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

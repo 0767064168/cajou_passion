@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Espace Administrateur — Cajou Passion</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/jpeg" href="assets/images/logo-cajou-passion.jpg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+
+  <!-- Login / Setup View -->
+  <div class="auth-screen" id="authScreen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="assets/images/logo-cajou-passion.jpg" alt="Logo Cajou Passion" class="auth-logo" />
+        <div>
+          <h1>Cajou Passion</h1>
+          <p>Administration Boutique &amp; Promotions</p>
+        </div>
+      </div>
+
+      <div id="supabaseStatusBanner"></div>
+
+      <form id="loginForm" class="auth-form">
+        <div class="field">
+          <label for="loginEmail">Email administrateur</label>
+          <input type="email" id="loginEmail" class="input" placeholder="admin@cajoupassion.ci" required autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="loginPassword">Mot de passe</label>
+          <input type="password" id="loginPassword" class="input" placeholder="••••••••" required autocomplete="current-password" />
+        </div>
+        <div class="auth-error" id="authError" role="alert"></div>
+        <button type="submit" class="btn btn-primary btn-block" id="loginSubmitBtn">Se connecter avec Supabase</button>
+      </form>
+
+      <div class="auth-divider"><span>ou tester dès maintenant</span></div>
+
+      <button type="button" class="btn btn-outline btn-block" id="enterDemoBtn">
+        Ouvrir en mode Aperçu local
+      </button>
+
+      <div class="auth-footer-links">
+        <a href="index.html">← Retour à la boutique publique</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Admin Dashboard Shell -->
+  <div class="admin-shell" id="adminShell" hidden>
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-head">
+        <img src="assets/images/logo-cajou-passion.jpg" alt="Logo Cajou Passion" class="sidebar-logo" />
+        <div>
+          <div class="sidebar-title">Cajou Passion</div>
+          <div class="sidebar-sub" id="connectionBadge">Aperçu local</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Menu administration">
+        <button type="button" class="nav-item active" data-view="dashboard">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          Tableau de bord
+        </button>
+        <button type="button" class="nav-item" data-view="products">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+          Produits &amp; Formats
+        </button>
+        <button type="button" class="nav-item" data-view="promotions">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+          Promotions &amp; Périodes
+        </button>
+        <button type="button" class="nav-item" data-view="coupons">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>
+          Codes promo
+        </button>
+        <button type="button" class="nav-item" data-view="orders">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          Commandes
+          <span class="nav-pill" id="ordersCountPill" hidden>0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="delivery">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+          Livraisons (CI)
+        </button>
+        <button type="button" class="nav-item" data-view="faq">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          FAQ
+        </button>
+        <button type="button" class="nav-item" data-view="settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Site &amp; Wave
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <a href="index.html" target="_blank" rel="noopener" class="sidebar-link">Voir le site public ↗</a>
+        <div class="sidebar-user" id="sidebarUserEmail">admin@cajoupassion.ci</div>
+        <button type="button" class="sidebar-logout" id="logoutBtn">Déconnexion</button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="menu-toggle" id="sidebarToggle" aria-label="Ouvrir le menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <h2 id="viewTitle">Tableau de bord</h2>
+        </div>
+        <div class="topbar-right">
+          <a href="index.html" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Aperçu boutique ↗</a>
+        </div>
+      </header>
+
+      <main class="content" id="adminContent"></main>
+    </div>
+  </div>
+
+  <!-- Generic Editor Modal (Product / Promo / Order Detail) -->
+  <div class="modal" id="editorModal" role="dialog" aria-modal="true" aria-labelledby="editorModalTitle">
+    <div class="modal-backdrop" id="editorBackdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h3 id="editorModalTitle">Édition</h3>
+        <button type="button" class="icon-btn" id="editorCloseBtn" aria-label="Fermer">✕</button>
+      </div>
+      <div class="modal-body" id="editorModalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="adminToast" aria-live="polite"></div>
+
+  <!-- Supabase SDK + Shared Modules -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/store-service.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,266 @@
+/**
+ * ============================================================================
+ * CAJOU PASSION — Données Initiales (Repli local avant connexion Supabase)
+ * ============================================================================
+ * Dès que `js/supabase-config.js` est renseigné avec votre projet Supabase,
+ * toutes les données (textes, produits, prix, promotions, zones de livraison,
+ * commandes, paramètres Wave Business) sont chargées directement depuis Supabase.
+ *
+ * Sans Supabase configuré, ce fichier sert de base de démonstration locale
+ * modifiable depuis la page `admin.html` (mode Aperçu local).
+ */
+
+window.CAJOU_DEFAULT_CONFIG = {
+  brand: {
+    name: "Cajou Passion",
+    slogan: "Le cajou autrement !",
+    description:
+      "Amandes de cajou sélectionnées à la main, torréfiées avec soin en petits lots et sublimées par des épices naturelles.",
+    announceText:
+      "Torréfaction artisanale en petits lots • Paiement instantané Wave Business • Livraison partout en Côte d'Ivoire",
+    heroTitle: "L'amande de cajou <em>croquante</em>, sublimée au naturel.",
+    heroLead:
+      "Découvrez nos pochons kraft fraîcheur en <strong>100g</strong> et <strong>500g</strong> — Piment, Poivre, Curcuma, Torréfié &amp; Simple — ainsi que notre pâte et beurre d'amande préparés artisanalement.",
+    currency: "FCFA",
+    whatsappNumber: "", // À configurer depuis admin.html dès que prêt
+    displayPhone: "",
+    email: "commandes@cajoupassion.ci",
+    location: "Côte d'Ivoire",
+    originNote: "Cajou récolté et transformé artisanalement en Côte d'Ivoire"
+  },
+
+  wave: {
+    enabled: true,
+    mode: "merchant_link", // "merchant_link" ou "api"
+    merchantName: "Cajou Passion",
+    merchantLink: "", // Ex : "https://pay.wave.com/m/M_ci_VOTRE_ID/c/ci/"
+    phoneNumber: "",
+    apiEndpoint: "/api/wave/checkout",
+    instructions:
+      "Validez votre paiement sur Wave Business puis finalisez votre commande pour une expédition rapide partout en Côte d'Ivoire."
+  },
+
+  // Zones couvrant toute la Côte d'Ivoire (tarifs & délais éditables depuis admin.html)
+  deliveryZones: [
+    { id: "abidjan-centre", label: "Abidjan — Cocody, Plateau, Marcory, Zone 4, Treichville, Adjamé", fee: 1500, delay: "Sous 24h", isActive: true, sortOrder: 1 },
+    { id: "abidjan-periph", label: "Abidjan — Yopougon, Abobo, Koumassi, Port-Bouët, Bingerville, Anyama", fee: 2000, delay: "24h à 48h", isActive: true, sortOrder: 2 },
+    { id: "grand-bassam-assinie", label: "Grand-Bassam, Bonoua, Assinie", fee: 2500, delay: "24h à 48h", isActive: true, sortOrder: 3 },
+    { id: "yamoussoukro", label: "Yamoussoukro & Toumodi", fee: 2500, delay: "24h à 48h", isActive: true, sortOrder: 4 },
+    { id: "bouake", label: "Bouaké & Tiébissou", fee: 3000, delay: "48h", isActive: true, sortOrder: 5 },
+    { id: "san-pedro", label: "San-Pédro, Sassandra & Soubré", fee: 3500, delay: "48h à 72h", isActive: true, sortOrder: 6 },
+    { id: "korhogo", label: "Korhogo, Ferkessédougou & Nord", fee: 3500, delay: "48h à 72h", isActive: true, sortOrder: 7 },
+    { id: "daloa-gagnoa", label: "Daloa, Gagnoa, Issia & Centre-Ouest", fee: 3000, delay: "48h", isActive: true, sortOrder: 8 },
+    { id: "man-ouest", label: "Man, Duékoué, Danané & Ouest", fee: 3500, delay: "48h à 72h", isActive: true, sortOrder: 9 },
+    { id: "abengourou-est", label: "Abengourou, Bondoukou & Est", fee: 3500, delay: "48h à 72h", isActive: true, sortOrder: 10 },
+    { id: "autres-villes-ci", label: "Autres villes & localités de Côte d'Ivoire (Expédition gare)", fee: 3500, delay: "48h à 72h", isActive: true, sortOrder: 11 },
+    { id: "retrait-atelier", label: "Retrait à l'atelier (Sur rendez-vous)", fee: 0, delay: "Dès confirmation", isActive: true, sortOrder: 12 }
+  ],
+
+  // Promotions planifiées par période (désactivée par défaut jusqu'à activation dans admin.html)
+  promotions: [
+    {
+      id: "promo-exemple-lancement",
+      title: "Offre Découverte -15%",
+      description: "Remise d'exemple sur tous les produits (activez-la depuis admin.html pour tester).",
+      bannerText: "Offre spéciale : -15% sur toute la boutique pendant la période promo !",
+      scope: "all",
+      targetValue: null,
+      discountType: "percent",
+      discountValue: 15,
+      startsAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+      endsAt: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
+      isActive: false
+    }
+  ],
+
+  products: [
+    {
+      id: "piment",
+      category: "pochons",
+      name: "Cajou au Piment",
+      shortTag: "Épicé",
+      badge: "Best-seller",
+      accentColor: "#C8321F",
+      intensity: 3,
+      image: "assets/images/pochon-piment.jpg?v=2",
+      description:
+        "Amandes entières croquantes enrobées d'un piment rouge parfumé qui réveille le palais sans masquer la douceur de la noix.",
+      ingredients: "Amandes de cajou entières, piment naturel, sel fin, épices douces.",
+      isActive: true,
+      sortOrder: 1,
+      variants: [
+        { id: "piment-100g", label: "Pochon 100g", weight: "100g", price: 1500, inStock: true, popular: false, sortOrder: 1 },
+        { id: "piment-500g", label: "Pochon 500g", weight: "500g", price: 6500, inStock: true, popular: true, sortOrder: 2 }
+      ]
+    },
+    {
+      id: "poivre",
+      category: "pochons",
+      name: "Cajou au Poivre",
+      shortTag: "Poivré",
+      badge: "Signature",
+      accentColor: "#3D3129",
+      intensity: 2,
+      image: "assets/images/pochon-poivre.jpg?v=2",
+      description:
+        "Une torréfaction dorée rehaussée de poivre noir fraîchement concassé : aromatique, chaleureux et irrésistible à l'apéritif.",
+      ingredients: "Amandes de cajou entières, poivre noir concassé, pincée de sel marin.",
+      isActive: true,
+      sortOrder: 2,
+      variants: [
+        { id: "poivre-100g", label: "Pochon 100g", weight: "100g", price: 1500, inStock: true, popular: false, sortOrder: 1 },
+        { id: "poivre-500g", label: "Pochon 500g", weight: "500g", price: 6500, inStock: true, popular: false, sortOrder: 2 }
+      ]
+    },
+    {
+      id: "curcuma",
+      category: "pochons",
+      name: "Cajou au Curcuma",
+      shortTag: "Doré & Épicé",
+      badge: "Bien-être",
+      accentColor: "#D9910B",
+      intensity: 1,
+      image: "assets/images/pochon-curcuma.jpg?v=2",
+      description:
+        "Un voile solaire de curcuma pur aux notes terreuses et raffinées, parfait pour un encas sain, lumineux et savoureux.",
+      ingredients: "Amandes de cajou entières, poudre de curcuma pur, pointe de sel.",
+      isActive: true,
+      sortOrder: 3,
+      variants: [
+        { id: "curcuma-100g", label: "Pochon 100g", weight: "100g", price: 1500, inStock: true, popular: false, sortOrder: 1 },
+        { id: "curcuma-500g", label: "Pochon 500g", weight: "500g", price: 6500, inStock: true, popular: false, sortOrder: 2 }
+      ]
+    },
+    {
+      id: "torrefie",
+      category: "pochons",
+      name: "Cajou Torréfié",
+      shortTag: "Gourmand",
+      badge: "Classique",
+      accentColor: "#A8561A",
+      intensity: 0,
+      image: "assets/images/pochon-torrefie.jpg?v=2",
+      description:
+        "Lentement torréfiées au four pour révéler un croquant généreux et de riches arômes de noisette grillée.",
+      ingredients: "Amandes de cajou entières torréfiées artisanalement, légère touche de sel.",
+      isActive: true,
+      sortOrder: 4,
+      variants: [
+        { id: "torrefie-100g", label: "Pochon 100g", weight: "100g", price: 1300, inStock: true, popular: false, sortOrder: 1 },
+        { id: "torrefie-500g", label: "Pochon 500g", weight: "500g", price: 6000, inStock: true, popular: true, sortOrder: 2 }
+      ]
+    },
+    {
+      id: "simple",
+      category: "pochons",
+      name: "Cajou Simple",
+      shortTag: "Nature",
+      badge: "100% Pur",
+      accentColor: "#3E7A20",
+      intensity: 0,
+      image: "assets/images/pochon-simple.jpg?v=2",
+      description:
+        "Toute la tendresse et la douceur authentique de l'amande de cajou au naturel. Idéal pour cuisiner, grignoter ou pâtisser.",
+      ingredients: "100% amandes de cajou entières naturelles, sans sel ni conservateur.",
+      isActive: true,
+      sortOrder: 5,
+      variants: [
+        { id: "simple-100g", label: "Pochon 100g", weight: "100g", price: 1200, inStock: true, popular: false, sortOrder: 1 },
+        { id: "simple-500g", label: "Pochon 500g", weight: "500g", price: 5500, inStock: true, popular: false, sortOrder: 2 }
+      ]
+    },
+    {
+      id: "pate-amande",
+      category: "tartinables",
+      name: "Pâte d'Amande de Cajou",
+      shortTag: "Pâte artisanale",
+      badge: "Gourmandise",
+      accentColor: "#B36A1E",
+      intensity: 0,
+      image: "assets/images/pate-amande.jpg?v=2",
+      description:
+        "Texture dense et richement parfumée issue d'amandes torréfiées lentement broyées. Sublime en pâtisserie, smoothies ou à la cuillère.",
+      ingredients: "Amandes de cajou torréfiées finement broyées, zéro huile ajoutée.",
+      isActive: true,
+      sortOrder: 6,
+      variants: [
+        { id: "pate-250g", label: "Pot 250g", weight: "250g", price: 3500, inStock: true, popular: false, sortOrder: 1 },
+        { id: "pate-500g", label: "Pot 500g", weight: "500g", price: 6500, inStock: true, popular: true, sortOrder: 2 }
+      ]
+    },
+    {
+      id: "beurre-amande",
+      category: "tartinables",
+      name: "Beurre d'Amande de Cajou",
+      shortTag: "Beurre onctueux",
+      badge: "Nouveau",
+      accentColor: "#E08B1F",
+      intensity: 0,
+      image: "assets/images/beurre-amande.jpg?v=2",
+      description:
+        "Un velouté crémeux et fondant obtenu par broyage lent à la meule. Parfait sur du pain chaud, des crêpes, yaourts ou porridges.",
+      ingredients: "100% amandes de cajou sélectionnées, texture ultra-lisse sans additif.",
+      isActive: true,
+      sortOrder: 7,
+      variants: [
+        { id: "beurre-250g", label: "Pot 250g", weight: "250g", price: 4000, inStock: true, popular: false, sortOrder: 1 },
+        { id: "beurre-500g", label: "Pot 500g", weight: "500g", price: 7500, inStock: true, popular: false, sortOrder: 2 }
+      ]
+    }
+  ],
+
+  // Codes promo saisis par le client au moment de valider la commande
+  coupons: [
+    {
+      id: "coupon-bienvenue10",
+      code: "BIENVENUE10",
+      description: "Code de bienvenue : -10% dès 5 000 FCFA d'achat (désactivé par défaut).",
+      discountType: "percent",
+      discountValue: 10,
+      minOrderAmount: 5000,
+      maxUses: 100,
+      usesCount: 0,
+      startsAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+      endsAt: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+      isActive: false
+    }
+  ],
+
+  faq: [
+    {
+      id: "faq-wave",
+      q: "Comment fonctionne le paiement avec Wave Business ?",
+      a: "Une fois votre panier prêt, cliquez sur « Valider & Payer avec Wave ». Vous réglez via notre lien marchand Wave Business sécurisé ou par transfert sur notre numéro professionnel, et recevez immédiatement un récapitulatif de commande.",
+      isActive: true,
+      sortOrder: 1
+    },
+    {
+      id: "faq-livraison",
+      q: "Livrez-vous partout en Côte d'Ivoire ?",
+      a: "Oui ! Nous livrons dans toutes les communes d'Abidjan sous 24h à 48h ainsi que dans toutes les villes de l'intérieur de la Côte d'Ivoire (Yamoussoukro, Bouaké, Tiébissou, San-Pédro, Korhogo, Daloa, Man, Abengourou, Gagnoa, etc.) via nos partenaires de transport.",
+      isActive: true,
+      sortOrder: 2
+    },
+    {
+      id: "faq-promos",
+      q: "Comment fonctionnent vos promotions et codes promo ?",
+      a: "Pendant nos périodes promotionnelles, les réductions s'appliquent automatiquement sur les pochons ou pots concernés : l'ancien prix barré et le nouveau prix remisé s'affichent directement. Vous pouvez aussi saisir un code promo au moment de valider votre commande.",
+      isActive: true,
+      sortOrder: 3
+    },
+    {
+      id: "faq-difference",
+      q: "Quelle est la différence entre la pâte et le beurre d'amande de cajou ?",
+      a: "Notre pâte d'amande offre une texture plus corsée et rustique, idéale pour la cuisine, la pâtisserie et les sauces onctueuses. Notre beurre d'amande est broyé plus finement pour une texture lisse et fondante, parfaite à tartiner.",
+      isActive: true,
+      sortOrder: 4
+    },
+    {
+      id: "faq-conservation",
+      q: "Comment conserver mes pochons et mes pots ?",
+      a: "Nos pochons kraft refermables par zip préservent tout le croquant jusqu'à 6 mois à l'abri de la chaleur et de l'humidité. Les pots de pâte et beurre se conservent à température ambiante (remuez naturellement avant usage).",
+      isActive: true,
+      sortOrder: 5
+    }
+  ]
+};
