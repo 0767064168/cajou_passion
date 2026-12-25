@@ -69,15 +69,25 @@ create table if not exists public.site_settings (
   display_phone text not null default '',
   email text not null default 'commandes@cajoupassion.ci',
   location text not null default 'Côte d''Ivoire',
+  facebook_url text not null default '',
+  tiktok_url text not null default '',
+  instagram_url text not null default '',
   wave_enabled boolean not null default true,
   wave_mode text not null default 'merchant_link' check (wave_mode in ('merchant_link', 'api')),
   wave_merchant_name text not null default 'Cajou Passion',
   wave_merchant_link text not null default '',
+  wave_qr_url text not null default 'assets/images/wave-qr-cajou-passion.png',
   wave_phone text not null default '',
   wave_api_endpoint text not null default '/api/wave/checkout',
-  wave_instructions text not null default 'Validez votre paiement sur Wave Business puis confirmez votre commande pour une expédition rapide partout en Côte d''Ivoire.',
+  wave_instructions text not null default 'Après validation de vos informations, scannez le QR code Wave Business avec votre application Wave pour régler le montant exact.',
   updated_at timestamptz not null default now()
 );
+
+-- Migration idempotente si la table existe déjà
+alter table public.site_settings add column if not exists wave_qr_url text not null default '';
+alter table public.site_settings add column if not exists facebook_url text not null default '';
+alter table public.site_settings add column if not exists tiktok_url text not null default '';
+alter table public.site_settings add column if not exists instagram_url text not null default '';
 
 drop trigger if exists trg_site_settings_updated on public.site_settings;
 create trigger trg_site_settings_updated
@@ -253,6 +263,25 @@ begin
   where upper(code) = upper(trim(p_code))
     and is_active = true
     and (max_uses is null or uses_count < max_uses);
+end;
+$$;
+
+-- Permet au client d'ajouter sa référence de paiement Wave juste après avoir scanné le QR code
+create or replace function public.set_order_wave_ref(p_ref text, p_tx_ref text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if length(trim(coalesce(p_tx_ref, ''))) = 0 then
+    return;
+  end if;
+  update public.orders
+  set wave_tx_ref = left(trim(p_tx_ref), 80)
+  where order_ref = trim(p_ref)
+    and payment_status = 'en_attente'
+    and coalesce(wave_tx_ref, '') = '';
 end;
 $$;
 
@@ -465,7 +494,7 @@ insert into public.delivery_zones (id, label, fee, delay, is_active, sort_order)
 on conflict (id) do nothing;
 
 insert into public.faq_items (id, question, answer, is_active, sort_order) values
-  ('faq-wave', 'Comment fonctionne le paiement avec Wave Business ?', 'Une fois votre panier prêt, cliquez sur « Valider & Payer avec Wave ». Vous réglez via notre lien marchand Wave Business sécurisé ou par transfert sur notre numéro professionnel, et recevez immédiatement un récapitulatif de commande.', true, 1),
+  ('faq-wave', 'Comment fonctionne le paiement par Wave ?', 'Renseignez simplement vos informations de livraison et validez votre commande : le QR code Wave Business de notre boutique s''affiche immédiatement. Il vous suffit de le scanner depuis votre application Wave pour régler le montant exact.', true, 1),
   ('faq-livraison', 'Livrez-vous partout en Côte d''Ivoire ?', 'Oui ! Nous livrons dans toutes les communes d''Abidjan sous 24h à 48h ainsi que dans toutes les villes de l''intérieur de la Côte d''Ivoire (Yamoussoukro, Bouaké, Tiébissou, San-Pédro, Korhogo, Daloa, Man, Abengourou, Gagnoa, etc.) via nos partenaires de transport.', true, 2),
   ('faq-promos', 'Comment fonctionnent vos promotions et codes promo ?', 'Pendant nos périodes promotionnelles, les réductions s''appliquent automatiquement sur les pochons ou pots concernés. Vous pouvez également saisir un code promo au moment de valider votre commande.', true, 3),
   ('faq-difference', 'Quelle est la différence entre la pâte et le beurre d''amande de cajou ?', 'Notre pâte d''amande offre une texture plus corsée et rustique, idéale pour la cuisine, la pâtisserie et les sauces onctueuses. Notre beurre d''amande est broyé plus finement pour une texture lisse et fondante, parfaite à tartiner.', true, 4),

@@ -1,0 +1,14 @@
+# Secrets & environnement
+.env
+server/.env
+*.local
+
+# Dépendances & logs
+node_modules/
+npm-debug.log*
+*.log
+
+# Système
+.DS_Store
+Thumbs.db
+desktop.ini

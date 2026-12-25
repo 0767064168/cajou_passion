@@ -58,13 +58,17 @@
         whatsappNumber: row.whatsapp_number || "",
         displayPhone: row.display_phone || "",
         email: row.email || "",
-        location: row.location || "Côte d'Ivoire"
+        location: row.location || "Côte d'Ivoire",
+        facebookUrl: row.facebook_url || "",
+        tiktokUrl: row.tiktok_url || "",
+        instagramUrl: row.instagram_url || ""
       },
       wave: {
         enabled: row.wave_enabled !== false,
         mode: row.wave_mode || "merchant_link",
         merchantName: row.wave_merchant_name || row.brand_name || "Cajou Passion",
         merchantLink: row.wave_merchant_link || "",
+        qrCodeUrl: row.wave_qr_url || "",
         phoneNumber: row.wave_phone || "",
         apiEndpoint: row.wave_api_endpoint || "/api/wave/checkout",
         instructions: row.wave_instructions || def.wave.instructions
@@ -167,6 +171,13 @@
             ? parsed.faq
             : deepClone(window.CAJOU_DEFAULT_CONFIG.faq || []);
           parsed.deliveryZones = Array.isArray(parsed.deliveryZones) ? parsed.deliveryZones : [];
+          parsed.wave = {
+            ...deepClone(window.CAJOU_DEFAULT_CONFIG.wave || {}),
+            ...(parsed.wave || {})
+          };
+          if (parsed.wave.qrCodeUrl === undefined || parsed.wave.qrCodeUrl === null) {
+            parsed.wave.qrCodeUrl = window.CAJOU_DEFAULT_CONFIG.wave.qrCodeUrl || "";
+          }
           return parsed;
         }
       }
@@ -506,6 +517,26 @@
     }
   }
 
+  async function updateOrderWaveRef(orderRef, waveTxRef) {
+    const cleanRef = String(orderRef || "").trim();
+    const cleanTx = String(waveTxRef || "").trim().slice(0, 80);
+    if (!cleanRef || !cleanTx) return;
+    if (client) {
+      const { error } = await client.rpc("set_order_wave_ref", {
+        p_ref: cleanRef,
+        p_tx_ref: cleanTx
+      });
+      if (error) console.warn("Impossible d'enregistrer la réf. Wave :", error);
+      return;
+    }
+    const orders = readLocalOrders();
+    const idx = orders.findIndex((o) => o.ref === cleanRef);
+    if (idx !== -1) {
+      orders[idx] = { ...orders[idx], waveTxRef: cleanTx };
+      writeLocalOrders(orders);
+    }
+  }
+
   /* --------------------------------------------------------------------------
    * Auth Admin (Supabase Auth ou Mode Aperçu local)
    * ------------------------------------------------------------------------ */
@@ -787,10 +818,14 @@
         display_phone: brand.displayPhone || "",
         email: brand.email || "",
         location: brand.location || "Côte d'Ivoire",
+        facebook_url: brand.facebookUrl || "",
+        tiktok_url: brand.tiktokUrl || "",
+        instagram_url: brand.instagramUrl || "",
         wave_enabled: wave.enabled !== false,
         wave_mode: wave.mode || "merchant_link",
         wave_merchant_name: wave.merchantName || brand.name,
         wave_merchant_link: wave.merchantLink || "",
+        wave_qr_url: wave.qrCodeUrl || "",
         wave_phone: wave.phoneNumber || "",
         wave_api_endpoint: wave.apiEndpoint || "/api/wave/checkout",
         wave_instructions: wave.instructions || ""
@@ -932,6 +967,7 @@
     createOrder,
     listOrders,
     updateOrderStatus,
+    updateOrderWaveRef,
     getSession,
     signIn,
     enterLocalDemo,

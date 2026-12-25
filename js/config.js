@@ -26,18 +26,22 @@ window.CAJOU_DEFAULT_CONFIG = {
     displayPhone: "",
     email: "commandes@cajoupassion.ci",
     location: "Côte d'Ivoire",
-    originNote: "Cajou récolté et transformé artisanalement en Côte d'Ivoire"
+    originNote: "Cajou récolté et transformé artisanalement en Côte d'Ivoire",
+    facebookUrl: "", // Ex : "https://www.facebook.com/votrepage"
+    tiktokUrl: "", // Ex : "https://www.tiktok.com/@votrecompte"
+    instagramUrl: "" // Ex : "https://www.instagram.com/votrecompte"
   },
 
   wave: {
     enabled: true,
-    mode: "merchant_link", // "merchant_link" ou "api"
+    mode: "merchant_link", // "merchant_link" (QR code statique/lien) ou "api" (Serveur Node)
     merchantName: "Cajou Passion",
-    merchantLink: "", // Ex : "https://pay.wave.com/m/M_ci_VOTRE_ID/c/ci/"
+    merchantLink: "", // Optionnel — Ex : "https://pay.wave.com/m/M_ci_VOTRE_ID/c/ci/"
+    qrCodeUrl: "assets/images/wave-qr-cajou-passion.png", // QR code officiel Wave Business du propriétaire (modifiable dans admin.html)
     phoneNumber: "",
     apiEndpoint: "/api/wave/checkout",
     instructions:
-      "Validez votre paiement sur Wave Business puis finalisez votre commande pour une expédition rapide partout en Côte d'Ivoire."
+      "Ouvrez votre application Wave, scannez le QR code ci-dessus et réglez le montant exact indiqué pour finaliser votre commande."
   },
 
   // Zones couvrant toute la Côte d'Ivoire (tarifs & délais éditables depuis admin.html)
@@ -229,8 +233,8 @@ window.CAJOU_DEFAULT_CONFIG = {
   faq: [
     {
       id: "faq-wave",
-      q: "Comment fonctionne le paiement avec Wave Business ?",
-      a: "Une fois votre panier prêt, cliquez sur « Valider & Payer avec Wave ». Vous réglez via notre lien marchand Wave Business sécurisé ou par transfert sur notre numéro professionnel, et recevez immédiatement un récapitulatif de commande.",
+      q: "Comment fonctionne le paiement par Wave ?",
+      a: "Renseignez simplement vos informations de livraison et validez votre commande : le QR code Wave Business de notre boutique s'affiche immédiatement. Il vous suffit de le scanner depuis votre application Wave pour régler le montant exact.",
       isActive: true,
       sortOrder: 1
     },

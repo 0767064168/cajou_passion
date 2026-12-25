@@ -234,6 +234,31 @@
     }
     if (yearNow) yearNow.textContent = String(new Date().getFullYear());
 
+    // Synchronisation des pages réseaux sociaux (Facebook, TikTok, Instagram)
+    const socialMap = {
+      facebook: { url: brand.facebookUrl || "", label: "Facebook", fallback: "Actualités & offres" },
+      tiktok: { url: brand.tiktokUrl || "", label: "TikTok", fallback: "Vidéos & coulisses" },
+      instagram: { url: brand.instagramUrl || "", label: "Instagram", fallback: "Photos & recettes" }
+    };
+    document.querySelectorAll("[data-social]").forEach((el) => {
+      const key = el.getAttribute("data-social");
+      const meta = socialMap[key];
+      if (!meta) return;
+      const cleanUrl = meta.url.trim();
+      const isValid = /^https?:\/\//i.test(cleanUrl);
+      if (isValid) {
+        el.href = cleanUrl;
+        el.removeAttribute("data-social-pending");
+        const statusEl = el.querySelector(`[data-social-status="${key}"]`);
+        if (statusEl) statusEl.textContent = meta.fallback;
+      } else {
+        el.href = "#reseaux";
+        el.setAttribute("data-social-pending", meta.label);
+        const statusEl = el.querySelector(`[data-social-status="${key}"]`);
+        if (statusEl) statusEl.textContent = "Bientôt disponible";
+      }
+    });
+
     renderPromoBanner();
   }
 
@@ -368,7 +393,7 @@
     `;
   }
 
-  function renderCatalog() {
+  function renderCatalog(animateCards = false) {
     const container = document.getElementById("catalogContainer");
     if (!container) return;
 
@@ -416,6 +441,13 @@
     container.innerHTML =
       html ||
       `<p style="text-align:center;color:var(--ink-muted);padding:3rem 0;">Aucun produit disponible dans cette catégorie pour le moment.</p>`;
+
+    if (animateCards) {
+      container.querySelectorAll(".product-card").forEach((card, idx) => {
+        card.style.setProperty("--stagger", `${Math.min(idx * 70, 420)}ms`);
+        card.classList.add("anim-in");
+      });
+    }
   }
 
   /* --------------------------------------------------------------------------
@@ -439,12 +471,38 @@
       }
     }
 
-    if (floatingBar) floatingBar.classList.toggle("visible", count > 0);
-    if (floatingCount) floatingCount.textContent = String(count);
+    if (floatingBar) {
+      const wasVisible = floatingBar.classList.contains("visible");
+      floatingBar.classList.toggle("visible", count > 0);
+      if (bump && count > 0) {
+        floatingBar.classList.remove("pulse-add");
+        void floatingBar.offsetWidth;
+        floatingBar.classList.add("pulse-add");
+        if (!wasVisible) {
+          floatingBar.classList.add("just-entered");
+          setTimeout(() => floatingBar.classList.remove("just-entered"), 650);
+        }
+      }
+    }
+    if (floatingCount) {
+      floatingCount.textContent = String(count);
+      if (bump && count > 0) {
+        floatingCount.classList.remove("bump");
+        void floatingCount.offsetWidth;
+        floatingCount.classList.add("bump");
+      }
+    }
     if (floatingLabel) {
       floatingLabel.textContent = `${count} article${count > 1 ? "s" : ""} sélectionné${count > 1 ? "s" : ""}`;
     }
-    if (floatingTotal) floatingTotal.textContent = formatPrice(subtotal);
+    if (floatingTotal) {
+      floatingTotal.textContent = formatPrice(subtotal);
+      if (bump && count > 0) {
+        floatingTotal.classList.remove("price-pop");
+        void floatingTotal.offsetWidth;
+        floatingTotal.classList.add("price-pop");
+      }
+    }
   }
 
   function renderCartDrawer() {
@@ -689,8 +747,6 @@
 
     const total = Math.max(0, subtotal - couponDiscount) + (Number(defaultZone.fee) || 0);
     const { wave, brand } = state.data;
-    const hasWaveLink = isWaveLinkReady(wave.merchantLink);
-    const displayWavePhone = wave.phoneNumber || brand.displayPhone || "À configurer dans l'admin";
 
     body.innerHTML = `
       <form id="checkoutForm" novalidate>
@@ -778,54 +834,20 @@
           </div>
         </div>
 
-        <div class="wave-panel">
-          <div class="wave-panel-head">
-            <div>
-              <h3>Paiement Wave Business</h3>
-              <span>${escapeHtml(wave.merchantName || brand.name)}</span>
-            </div>
-            <span class="wave-amount-pill tabular" id="waveAmountBadge">${formatPrice(total)}</span>
+        <div class="wave-pre-submit-note">
+          <span class="wave-logo-mark">
+            <img src="assets/images/logo-wave.png" alt="Logo Wave" width="38" height="38" />
+          </span>
+          <div>
+            <strong>Paiement par scan QR Wave</strong>
+            <p>Après validation, le QR code Wave Business de <strong>${escapeHtml(wave.merchantName || brand.name)}</strong> s'affichera immédiatement pour régler <strong class="tabular" id="wavePreTotalText">${formatPrice(total)}</strong> depuis votre application Wave.</p>
           </div>
+        </div>
 
-          ${
-            !hasWaveLink
-              ? `<div class="wave-config-notice">
-                  Le lien Wave Business sera bientôt activé depuis l'<strong>Espace Admin</strong>. Votre commande est tout de même enregistrée dans la base de données.
-                </div>`
-              : ""
-          }
-
-          <p style="margin:0 0 0.85rem;font-size:0.83rem;color:rgba(244,250,255,0.82);">
-            ${escapeHtml(wave.instructions)}
-          </p>
-
-          <div class="wave-copy-grid">
-            <div class="wave-copy-box">
-              <div>
-                <small>Numéro Wave Business</small>
-                <strong class="tabular">${escapeHtml(displayWavePhone)}</strong>
-              </div>
-              ${wave.phoneNumber ? `<button type="button" class="copy-mini-btn" data-copy="${escapeHtml(wave.phoneNumber)}">Copier</button>` : ""}
-            </div>
-            <div class="wave-copy-box">
-              <div>
-                <small>Montant exact</small>
-                <strong class="tabular" id="waveCopyAmountText">${formatPrice(total)}</strong>
-              </div>
-              <button type="button" class="copy-mini-btn" id="waveCopyAmountBtn" data-copy="${total}">Copier</button>
-            </div>
-          </div>
-
-          <div class="form-group" style="margin-top:0.85rem;">
-            <label for="waveTxRef" style="color:rgba(244,250,255,0.88);font-size:0.78rem;">Référence de transaction Wave (optionnel)</label>
-            <input class="form-control" id="waveTxRef" name="waveTxRef" type="text" placeholder="Ex : T261225XXXX" style="background:rgba(255,255,255,0.95);" />
-          </div>
-
-          <div style="display:flex;flex-direction:column;gap:0.65rem;margin-top:1.1rem;">
-            <button type="submit" class="btn btn-wave btn-block" id="submitWaveOrderBtn">
-              Confirmer ma commande
-            </button>
-          </div>
+        <div style="margin-top:1rem;">
+          <button type="submit" class="btn btn-wave btn-block" id="submitWaveOrderBtn">
+            Valider &amp; afficher le QR code Wave
+          </button>
         </div>
       </form>
     `;
@@ -846,9 +868,8 @@
       const grand = Math.max(0, subtotal - cDisc) + (Number(z.fee) || 0);
       document.getElementById("checkoutDeliveryFee").textContent = z.fee === 0 ? "Gratuit" : formatPrice(z.fee);
       document.getElementById("checkoutGrandTotal").textContent = formatPrice(grand);
-      document.getElementById("waveAmountBadge").textContent = formatPrice(grand);
-      document.getElementById("waveCopyAmountText").textContent = formatPrice(grand);
-      document.getElementById("waveCopyAmountBtn").setAttribute("data-copy", String(grand));
+      const preTotal = document.getElementById("wavePreTotalText");
+      if (preTotal) preTotal.textContent = formatPrice(grand);
     };
     zoneSelect?.addEventListener("change", recalcCheckoutTotals);
 
@@ -922,7 +943,7 @@
     const phone = form.custPhone.value.trim();
     const address = form.custAddress.value.trim();
     const note = form.custNote.value.trim();
-    const waveTxRef = form.waveTxRef.value.trim();
+    const waveTxRef = form.waveTxRef ? form.waveTxRef.value.trim() : "";
     const zoneId = form.custZone.value;
 
     if (!name || !phone || !address) {
@@ -1040,70 +1061,276 @@
     const body = document.getElementById("checkoutModalBody");
     if (!body) return;
 
-    const waNumber = sanitizePhoneForWa(state.data.brand.whatsappNumber);
+    const { wave, brand } = state.data;
+    const waNumber = sanitizePhoneForWa(brand.whatsappNumber);
     const waUrl = waNumber
       ? `https://wa.me/${waNumber}?text=${encodeURIComponent(buildWhatsAppOrderMessage(order))}`
       : "";
 
+    const hasUploadedQr = Boolean(wave.qrCodeUrl && wave.qrCodeUrl.trim());
+    const waveTargetUrl = order.waveLaunchUrl || (isWaveLinkReady(wave.merchantLink) ? wave.merchantLink : "");
+    const generatedQrUrl =
+      !hasUploadedQr && waveTargetUrl
+        ? `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=6&data=${encodeURIComponent(waveTargetUrl)}`
+        : "";
+    const displayQrUrl = hasUploadedQr ? wave.qrCodeUrl.trim() : generatedQrUrl;
+    const isOfficialCard = hasUploadedQr && /wave-qr-cajou-passion\.png/i.test(displayQrUrl);
+    const displayWavePhone = wave.phoneNumber || brand.displayPhone || "";
+
+    const createdDate = order.createdAt ? new Date(order.createdAt) : new Date();
+    const formattedDateTime = (() => {
+      try {
+        return new Intl.DateTimeFormat("fr-FR", {
+          day: "2-digit",
+          month: "long",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit"
+        }).format(createdDate);
+      } catch {
+        return "";
+      }
+    })();
+    const totalQty = (order.items || []).reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+    const hasTxRef = Boolean(order.waveTxRef && order.waveTxRef.trim());
+    const contactParts = [brand.displayPhone, brand.email, brand.location].filter(Boolean);
+
     body.innerHTML = `
-      <div id="receiptPrintArea">
-        <div class="receipt-card">
-          <div class="receipt-head">
-            <div class="receipt-success-icon">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+      <div class="wave-panel" style="margin-bottom:1.1rem;">
+        <div class="wave-panel-head">
+          <div>
+            <h3>Scannez pour payer avec Wave</h3>
+            <span>${escapeHtml(wave.merchantName || brand.name)} • Réf. ${escapeHtml(order.ref)}</span>
+          </div>
+          <span class="wave-amount-pill tabular">${formatPrice(order.total)}</span>
+        </div>
+
+        <div class="wave-qr-card">
+          <div class="wave-qr-frame ${isOfficialCard ? "wave-qr-frame--card" : ""}">
+            ${
+              displayQrUrl
+                ? `<img src="${escapeHtml(displayQrUrl)}" alt="QR Code Wave Business ${escapeHtml(wave.merchantName || brand.name)}" />`
+                : `<div class="wave-qr-placeholder">
+                     <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#1BA6F5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3h-1"/><path d="M14 20h6v-1"/></svg>
+                     <strong>QR code Wave bientôt actif</strong>
+                     <span>Ajoutez l'image de votre QR code Wave Business depuis l'<strong>Espace Admin</strong> (Paramètres) pour l'afficher ici.</span>
+                   </div>`
+            }
+          </div>
+          <p class="wave-qr-caption">
+            ${escapeHtml(wave.instructions || "Ouvrez votre application Wave, scannez le QR code ci-dessus et réglez le montant exact indiqué.")}
+          </p>
+          ${
+            displayQrUrl || waveTargetUrl
+              ? `<div class="wave-qr-actions">
+                   ${
+                     hasUploadedQr
+                       ? `<a href="${escapeHtml(displayQrUrl)}" download="wave-qr-${escapeHtml(order.ref)}.png" class="btn btn-outline btn-sm">Enregistrer le QR</a>`
+                       : ""
+                   }
+                   ${
+                     waveTargetUrl
+                       ? `<a href="${escapeHtml(waveTargetUrl)}" target="_blank" rel="noopener" class="btn btn-wave btn-sm">Ouvrir Wave sur ce téléphone</a>`
+                       : ""
+                   }
+                 </div>`
+              : ""
+          }
+        </div>
+
+        <div class="wave-copy-grid">
+          <div class="wave-copy-box">
+            <div>
+              <small>Montant exact à régler</small>
+              <strong class="tabular">${formatPrice(order.total)}</strong>
             </div>
-            <h3>Commande enregistrée !</h3>
-            <span class="receipt-ref tabular">Réf. ${escapeHtml(order.ref)}</span>
+            <button type="button" class="copy-mini-btn" data-copy="${order.total}">Copier</button>
           </div>
+          <div class="wave-copy-box">
+            <div>
+              <small>Compte Wave Business</small>
+              <strong class="tabular">${escapeHtml(displayWavePhone || wave.merchantName || brand.name)}</strong>
+            </div>
+            ${displayWavePhone ? `<button type="button" class="copy-mini-btn" data-copy="${escapeHtml(displayWavePhone)}">Copier</button>` : ""}
+          </div>
+        </div>
 
-          <div class="checkout-recap-list" style="margin-bottom:0.9rem;padding-bottom:0.9rem;border-bottom:1px dashed var(--border-strong);">
-            <div class="checkout-recap-row"><span>Client</span><strong>${escapeHtml(order.customer.name)}</strong></div>
-            <div class="checkout-recap-row"><span>Téléphone</span><strong class="tabular">${escapeHtml(order.customer.phone)}</strong></div>
-            <div class="checkout-recap-row"><span>Destination</span><strong style="text-align:right;max-width:60%;">${escapeHtml(order.customer.address)}</strong></div>
+        <div class="wave-tx-box">
+          <label for="postScanTxRef" style="color:rgba(244,250,255,0.88);font-size:0.78rem;font-weight:600;">Déjà payé ? Ajoutez la référence Wave reçue (optionnel)</label>
+          <div class="wave-tx-row">
+            <input class="form-control" id="postScanTxRef" type="text" placeholder="Ex : T261225XXXX" value="${escapeHtml(order.waveTxRef || "")}" />
+            <button type="button" class="btn btn-wave btn-sm" id="savePostScanTxBtn">Confirmer</button>
           </div>
-
-          <div class="checkout-recap-list" style="margin-bottom:0.85rem;">
-            ${order.items
-              .map(
-                (it) => `
-                <div class="checkout-recap-row">
-                  <span>${it.qty}× ${escapeHtml(it.name)} (${escapeHtml(it.variant)})</span>
-                  <strong class="tabular">${formatPrice(it.lineTotal)}</strong>
-                </div>`
-              )
-              .join("")}
-            ${
-              order.discountTotal > 0
-                ? `<div class="checkout-recap-row" style="color:#C8281C;"><span>Remise promo</span><strong class="tabular">-${formatPrice(order.discountTotal)}</strong></div>`
-                : ""
-            }
-            ${
-              order.couponCode && order.couponDiscount > 0
-                ? `<div class="checkout-recap-row" style="color:var(--brand-green);"><span>Code promo (${escapeHtml(order.couponCode)})</span><strong class="tabular">-${formatPrice(order.couponDiscount)}</strong></div>`
-                : ""
-            }
-            <div class="checkout-recap-row"><span>Livraison</span><strong class="tabular">${order.deliveryFee === 0 ? "Gratuit" : formatPrice(order.deliveryFee)}</strong></div>
-          </div>
-
-          <div class="summary-row total" style="margin-bottom:0;">
-            <span>Total Wave Business</span>
-            <span class="tabular">${formatPrice(order.total)}</span>
-          </div>
+          <div id="postScanTxFeedback" style="font-size:0.76rem;margin-top:0.35rem;color:#9CE2FF;display:none;"></div>
         </div>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:0.75rem;">
-        ${
-          order.waveLaunchUrl
-            ? `<a href="${escapeHtml(order.waveLaunchUrl)}" target="_blank" rel="noopener" class="btn btn-wave btn-block">
-                Ouvrir Wave Business &amp; payer ${formatPrice(order.total)}
-              </a>`
-            : ""
-        }
+      <div id="receiptPrintArea">
+        <article class="receipt-luxury" aria-label="Reçu de commande ${escapeHtml(order.ref)}">
+          <div class="receipt-accent-bar" aria-hidden="true"></div>
+
+          <header class="receipt-brand-header">
+            <div class="receipt-brand-main">
+              <img src="assets/images/logo-cajou-passion.jpg" alt="Logo ${escapeHtml(brand.name)}" class="receipt-logo-primary" />
+              <div>
+                <h3 class="receipt-brand-title">${escapeHtml(brand.name)}</h3>
+                <p class="receipt-brand-slogan">${escapeHtml(brand.slogan || "Le cajou autrement !")}</p>
+              </div>
+            </div>
+            <div class="receipt-origin-badge">
+              <img src="assets/images/logo-maison-du-cajou.jpg" alt="Logo La Maison du Cajou" class="receipt-logo-origin" />
+              <div>
+                <span class="receipt-origin-kicker">Origine</span>
+                <strong class="receipt-origin-name">La Maison du Cajou</strong>
+              </div>
+            </div>
+          </header>
+
+          <div class="receipt-meta-strip">
+            <div>
+              <span class="receipt-meta-label">Reçu de commande</span>
+              <strong class="receipt-meta-ref tabular">${escapeHtml(order.ref)}</strong>
+            </div>
+            <div>
+              <span class="receipt-meta-label">Date &amp; heure</span>
+              <span class="receipt-meta-date">${escapeHtml(formattedDateTime)}</span>
+            </div>
+            <div class="receipt-status-wrap">
+              <span class="receipt-status-pill ${hasTxRef ? "is-sent" : ""}" id="receiptStatusPill">
+                ${hasTxRef ? "Réf. Wave transmise" : "En attente Wave"}
+              </span>
+            </div>
+          </div>
+
+          <div class="receipt-info-grid">
+            <div class="receipt-info-block">
+              <span class="receipt-section-title">Client</span>
+              <strong class="receipt-info-name">${escapeHtml(order.customer.name)}</strong>
+              <span class="receipt-info-line tabular">${escapeHtml(order.customer.phone)}</span>
+            </div>
+            <div class="receipt-info-block">
+              <span class="receipt-section-title">Livraison</span>
+              <strong class="receipt-info-zone">${escapeHtml(order.zone?.label || "Côte d'Ivoire")}</strong>
+              <span class="receipt-info-line">${escapeHtml(order.customer.address)}</span>
+              ${
+                order.zone?.delay
+                  ? `<span class="receipt-delay-tag">Délai estimé : ${escapeHtml(order.zone.delay)}</span>`
+                  : ""
+              }
+              ${
+                order.customer.note
+                  ? `<span class="receipt-info-note">Note : ${escapeHtml(order.customer.note)}</span>`
+                  : ""
+              }
+            </div>
+          </div>
+
+          <div class="receipt-table-wrap">
+            <table class="receipt-table">
+              <thead>
+                <tr>
+                  <th>Article &amp; format</th>
+                  <th class="num">Qté</th>
+                  <th class="num">P.U.</th>
+                  <th class="num">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${order.items
+                  .map((it) => {
+                    const hasItemPromo = it.originalPrice && Number(it.originalPrice) > Number(it.price);
+                    return `
+                    <tr>
+                      <td>
+                        <div class="receipt-item-name">${escapeHtml(it.name)}</div>
+                        <div class="receipt-item-sub">
+                          <span>${escapeHtml(it.variant || it.weight || "")}</span>
+                          ${it.promoLabel ? `<span class="receipt-item-promo">${escapeHtml(it.promoLabel)}</span>` : ""}
+                        </div>
+                      </td>
+                      <td class="num tabular">${it.qty}</td>
+                      <td class="num tabular">
+                        ${hasItemPromo ? `<span class="receipt-price-old">${formatPrice(it.originalPrice)}</span>` : ""}
+                        <span>${formatPrice(it.price)}</span>
+                      </td>
+                      <td class="num tabular receipt-item-total">${formatPrice(it.lineTotal)}</td>
+                    </tr>`;
+                  })
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="receipt-bottom-grid">
+            <div class="receipt-payment-box">
+              <div class="receipt-payment-head">
+                <img src="assets/images/logo-wave.png" alt="Logo Wave" class="receipt-wave-icon" />
+                <div>
+                  <span class="receipt-meta-label">Mode de paiement</span>
+                  <strong>Wave Business</strong>
+                </div>
+              </div>
+              <div class="receipt-payment-detail">
+                <div><span>Bénéficiaire :</span> <strong>${escapeHtml(wave.merchantName || brand.name)}</strong></div>
+                ${displayWavePhone ? `<div><span>Numéro :</span> <strong class="tabular">${escapeHtml(displayWavePhone)}</strong></div>` : ""}
+                <div id="receiptTxRefRow" style="${hasTxRef ? "" : "display:none;"}">
+                  <span>Réf. Wave :</span> <strong class="tabular" id="receiptTxRefVal">${escapeHtml(order.waveTxRef || "")}</strong>
+                </div>
+                <div><span>Articles :</span> <strong class="tabular">${totalQty} article${totalQty > 1 ? "s" : ""}</strong></div>
+              </div>
+            </div>
+
+            <div class="receipt-totals-box">
+              <div class="receipt-total-row">
+                <span>Sous-total produits</span>
+                <strong class="tabular">${formatPrice(order.subtotal)}</strong>
+              </div>
+              ${
+                order.discountTotal > 0
+                  ? `<div class="receipt-total-row is-promo">
+                       <span>Remise promotionnelle</span>
+                       <strong class="tabular">-${formatPrice(order.discountTotal)}</strong>
+                     </div>`
+                  : ""
+              }
+              ${
+                order.couponCode && order.couponDiscount > 0
+                  ? `<div class="receipt-total-row is-coupon">
+                       <span>Code promo (${escapeHtml(order.couponCode)})</span>
+                       <strong class="tabular">-${formatPrice(order.couponDiscount)}</strong>
+                     </div>`
+                  : ""
+              }
+              <div class="receipt-total-row">
+                <span>Frais de livraison</span>
+                <strong class="tabular">${order.deliveryFee === 0 ? "Gratuit" : formatPrice(order.deliveryFee)}</strong>
+              </div>
+              <div class="receipt-grand-total">
+                <span>Total net à payer</span>
+                <strong class="tabular">${formatPrice(order.total)}</strong>
+              </div>
+            </div>
+          </div>
+
+          <footer class="receipt-footer">
+            <p class="receipt-thanks">Merci pour votre confiance et bonne dégustation !</p>
+            <p class="receipt-origin-sign">
+              Produits authentiques issus de <strong>La Maison du Cajou</strong> — <em>L'Art des Saveurs Africaines</em>
+            </p>
+            ${
+              contactParts.length
+                ? `<p class="receipt-contact">${contactParts.map((c) => escapeHtml(c)).join(" • ")}</p>`
+                : ""
+            }
+          </footer>
+        </article>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:0.75rem;margin-top:0.9rem;">
         ${
           waUrl
-            ? `<a href="${waUrl}" target="_blank" rel="noopener" class="btn btn-whatsapp btn-block">
-                Confirmer ma commande sur WhatsApp
+            ? `<a href="${waUrl}" target="_blank" rel="noopener" class="btn btn-whatsapp btn-block" id="postOrderWaBtn">
+                Envoyer mon récapitulatif sur WhatsApp
               </a>`
             : ""
         }
@@ -1114,6 +1341,50 @@
       </div>
     `;
 
+    body.querySelectorAll("[data-copy]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const value = btn.getAttribute("data-copy");
+        try {
+          await navigator.clipboard.writeText(value);
+          const original = btn.textContent;
+          btn.textContent = "Copié ✓";
+          setTimeout(() => (btn.textContent = original), 1500);
+        } catch {
+          showToast("Copie manuelle : " + value);
+        }
+      });
+    });
+
+    document.getElementById("savePostScanTxBtn")?.addEventListener("click", async () => {
+      const txInput = document.getElementById("postScanTxRef");
+      const txFb = document.getElementById("postScanTxFeedback");
+      const txVal = (txInput?.value || "").trim();
+      if (!txVal) {
+        showToast("Saisissez la référence reçue sur Wave");
+        return;
+      }
+      order.waveTxRef = txVal;
+      await Store.updateOrderWaveRef(order.ref, txVal);
+      if (txFb) {
+        txFb.style.display = "block";
+        txFb.textContent = `Référence ${txVal} enregistrée ✓ Merci !`;
+      }
+      const receiptTxRow = document.getElementById("receiptTxRefRow");
+      const receiptTxVal = document.getElementById("receiptTxRefVal");
+      const statusPill = document.getElementById("receiptStatusPill");
+      if (receiptTxRow) receiptTxRow.style.display = "block";
+      if (receiptTxVal) receiptTxVal.textContent = txVal;
+      if (statusPill) {
+        statusPill.textContent = "Réf. Wave transmise";
+        statusPill.classList.add("is-sent");
+      }
+      const waBtn = document.getElementById("postOrderWaBtn");
+      if (waBtn && waNumber) {
+        waBtn.href = `https://wa.me/${waNumber}?text=${encodeURIComponent(buildWhatsAppOrderMessage(order))}`;
+      }
+      showToast("Référence de paiement enregistrée ✓");
+    });
+
     document.getElementById("printReceiptBtn")?.addEventListener("click", () => window.print());
     document.getElementById("finishOrderBtn")?.addEventListener("click", () => {
       state.cart = {};
@@ -1122,6 +1393,10 @@
       closeModal("checkoutModal");
       showToast("Merci pour votre commande Cajou Passion !");
     });
+
+    // Ramène immédiatement la modale en haut pour afficher le QR code Wave sans défilement
+    body.scrollTop = 0;
+    body.closest(".modal-dialog")?.scrollTo({ top: 0, behavior: "auto" });
   }
 
   /* --------------------------------------------------------------------------
@@ -1141,6 +1416,12 @@
       }
       const closeModalAttr = e.target.closest("[data-close-modal]");
       if (closeModalAttr) closeModal(closeModalAttr.getAttribute("data-close-modal"));
+      const pendingSocial = e.target.closest("[data-social-pending]");
+      if (pendingSocial) {
+        e.preventDefault();
+        const label = pendingSocial.getAttribute("data-social-pending");
+        showToast(`Page ${label} bientôt disponible — lien configurable dans l'Admin`);
+      }
     });
 
     document.querySelectorAll(".filter-tab").forEach((tab) => {
@@ -1152,7 +1433,7 @@
         tab.classList.add("active");
         tab.setAttribute("aria-selected", "true");
         state.filter = tab.getAttribute("data-filter");
-        renderCatalog();
+        renderCatalog(true);
       });
     });
 
@@ -1190,11 +1471,39 @@
     });
 
     const header = document.getElementById("siteHeader");
+    const progressBar = document.getElementById("scrollProgressBar");
+    const heroSection = document.getElementById("accueil");
+    const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let scrollTicking = false;
+
+    const onScrollFrame = () => {
+      const y = window.scrollY || 0;
+      header?.classList.toggle("scrolled", y > 18);
+
+      if (progressBar) {
+        const docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        const pct = Math.max(0, Math.min(1, y / docH));
+        progressBar.style.transform = `scaleX(${pct.toFixed(4)})`;
+      }
+
+      if (heroSection && !reduceMotion && y <= heroSection.offsetHeight + 120) {
+        const shift = Math.round(y * 0.22);
+        heroSection.style.setProperty("--hero-parallax", `${shift}px`);
+      }
+      scrollTicking = false;
+    };
+
     window.addEventListener(
       "scroll",
-      () => header?.classList.toggle("scrolled", window.scrollY > 18),
+      () => {
+        if (!scrollTicking) {
+          scrollTicking = true;
+          requestAnimationFrame(onScrollFrame);
+        }
+      },
       { passive: true }
     );
+    onScrollFrame();
   }
 
   function initReveal() {
@@ -1239,6 +1548,10 @@
     state.data = await Store.loadStoreData({ includeInactive: false });
     renderBrandMeta();
     updateUI();
+    document.querySelectorAll("#catalogContainer .product-card").forEach((card, idx) => {
+      card.style.setProperty("--stagger", `${Math.min(idx * 70, 420)}ms`);
+      card.classList.add("anim-in");
+    });
     renderFaq();
     checkWaveReturnStatus();
   }

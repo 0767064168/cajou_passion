@@ -45,6 +45,7 @@
   const state = {
     session: null,
     view: "dashboard",
+    dashPeriod: "7d",
     productSearch: "",
     productCategoryFilter: "all",
     orderStatusFilter: "all",
@@ -155,22 +156,49 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 1. Dashboard Overview + Statistiques
+   * 1. Dashboard Overview Premium + KPIs & Graphiques SVG
    * ------------------------------------------------------------------------ */
-  function buildAnalytics() {
-    const validOrders = state.orders.filter((o) => o.orderStatus !== "annulee");
-    const revenue = validOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
-    const avgBasket = validOrders.length ? Math.round(revenue / validOrders.length) : 0;
-    const paidCount = validOrders.filter((o) => o.paymentStatus === "paye").length;
-
-    // 7 derniers jours
-    const days = [];
-    const today = new Date();
+  function buildAnalytics(period = "7d") {
+    const now = new Date();
+    const today = new Date(now);
     today.setHours(0, 0, 0, 0);
-    for (let i = 6; i >= 0; i--) {
+
+    const periodDays = period === "30d" ? 30 : period === "7d" ? 7 : 14;
+    const cutoffMs = period === "all" ? 0 : today.getTime() - (periodDays - 1) * 86400000;
+
+    const periodOrders = state.orders.filter((o) => {
+      if (period === "all") return true;
+      const t = new Date(o.createdAt).getTime();
+      return !isNaN(t) && t >= cutoffMs;
+    });
+
+    const validOrders = periodOrders.filter((o) => o.orderStatus !== "annulee");
+    const cancelledOrders = periodOrders.filter((o) => o.orderStatus === "annulee");
+    const revenue = validOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+    const paidOrders = validOrders.filter((o) => o.paymentStatus === "paye");
+    const paidRevenue = paidOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+    const pendingPayOrders = validOrders.filter((o) => o.paymentStatus !== "paye" && o.paymentStatus !== "echoue");
+    const failedPayOrders = periodOrders.filter((o) => o.paymentStatus === "echoue" || o.orderStatus === "annulee");
+    const avgBasket = validOrders.length ? Math.round(revenue / validOrders.length) : 0;
+    const collectionRate = revenue > 0 ? Math.round((paidRevenue / revenue) * 100) : 0;
+    const totalUnits = validOrders.reduce(
+      (sum, o) => sum + (o.items || []).reduce((a, it) => a + (Number(it.qty) || 0), 0),
+      0
+    );
+    const promoSavings = validOrders.reduce(
+      (sum, o) => sum + (Number(o.discountTotal) || 0) + (Number(o.couponDiscount) || 0),
+      0
+    );
+
+    // Série temporelle (7j, 30j ou 14 derniers jours en vue Tout)
+    const days = [];
+    for (let i = periodDays - 1; i >= 0; i--) {
       const d = new Date(today.getTime() - i * 86400000);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      const label = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric" }).format(d);
+      const label =
+        periodDays > 10
+          ? new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short" }).format(d)
+          : new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric" }).format(d);
       days.push({ key, label, revenue: 0, count: 0 });
     }
     validOrders.forEach((o) => {
@@ -184,6 +212,15 @@
       }
     });
     const maxDayRev = Math.max(1, ...days.map((d) => d.revenue));
+
+    // Pipeline de traitement
+    const pipeline = [
+      { key: "nouvelle", label: "Nouvelles", count: periodOrders.filter((o) => o.orderStatus === "nouvelle").length, color: "#D9910B" },
+      { key: "confirmee", label: "Confirmées", count: periodOrders.filter((o) => o.orderStatus === "confirmee").length, color: "#1B82C4" },
+      { key: "en_preparation", label: "En prép.", count: periodOrders.filter((o) => o.orderStatus === "en_preparation").length, color: "#7C4DFF" },
+      { key: "expediee", label: "Expédiées", count: periodOrders.filter((o) => o.orderStatus === "expediee").length, color: "#E55B0D" },
+      { key: "livree", label: "Livrées", count: periodOrders.filter((o) => o.orderStatus === "livree").length, color: "#2F7A28" }
+    ];
 
     // Top produits vendus
     const prodMap = {};
@@ -209,127 +246,340 @@
     const topZones = Object.values(zoneMap).sort((a, b) => b.count - a.count).slice(0, 5);
     const maxZoneCount = Math.max(1, ...topZones.map((z) => z.count));
 
-    return { validOrders, revenue, avgBasket, paidCount, days, maxDayRev, topProducts, maxProdQty, topZones, maxZoneCount };
+    return {
+      periodOrders,
+      validOrders,
+      cancelledOrders,
+      revenue,
+      paidRevenue,
+      paidCount: paidOrders.length,
+      pendingPayCount: pendingPayOrders.length,
+      failedPayCount: failedPayOrders.length,
+      avgBasket,
+      collectionRate,
+      totalUnits,
+      promoSavings,
+      days,
+      maxDayRev,
+      pipeline,
+      topProducts,
+      maxProdQty,
+      topZones,
+      maxZoneCount
+    };
+  }
+
+  function buildRevenueAreaSvg(days, maxDayRev) {
+    const W = 640;
+    const H = 200;
+    const padL = 12;
+    const padR = 12;
+    const padT = 22;
+    const padB = 12;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const n = Math.max(1, days.length - 1);
+    const hasAny = days.some((d) => d.revenue > 0);
+
+    const pts = days.map((d, i) => {
+      const x = padL + (i / n) * plotW;
+      const y = padT + plotH - (hasAny ? (d.revenue / maxDayRev) * plotH : 0);
+      return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), d };
+    });
+
+    const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+    const areaPath = `${linePath} L ${pts[pts.length - 1].x} ${padT + plotH} L ${pts[0].x} ${padT + plotH} Z`;
+
+    const gridLines = [0, 0.33, 0.66, 1].map((t) => {
+      const gy = (padT + plotH * t).toFixed(1);
+      return `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="rgba(59,26,11,0.08)" stroke-dasharray="${t === 1 ? "0" : "4 5"}" />`;
+    }).join("");
+
+    const dots = pts.map((p) => {
+      const showVal = days.length <= 10 && p.d.revenue > 0;
+      const shortVal = p.d.revenue >= 1000 ? `${Math.round(p.d.revenue / 1000)}k` : `${p.d.revenue}`;
+      return `
+        <g class="svg-point">
+          <title>${esc(p.d.label)} : ${fmtPrice(p.d.revenue)} (${p.d.count} cmd)</title>
+          <circle cx="${p.x}" cy="${p.y}" r="${p.d.revenue > 0 ? 5.2 : 3.2}" fill="${p.d.revenue > 0 ? "#E55B0D" : "#D6C5B2"}" stroke="#FFF" stroke-width="2" />
+          ${showVal ? `<text x="${p.x}" y="${Math.max(12, p.y - 10)}" text-anchor="middle" class="svg-val-label">${shortVal}</text>` : ""}
+        </g>`;
+    }).join("");
+
+    const axisEvery = days.length > 16 ? 5 : days.length > 10 ? 2 : 1;
+    const axisLabels = days.map((d, i) => {
+      const show = i % axisEvery === 0 || i === days.length - 1;
+      return `<span>${show ? esc(d.label) : ""}</span>`;
+    }).join("");
+
+    return `
+      <div class="svg-chart-wrap">
+        <svg viewBox="0 0 ${W} ${H}" class="svg-area-chart" role="img" aria-label="Évolution du chiffre d'affaires">
+          <defs>
+            <linearGradient id="revAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#E55B0D" stop-opacity="0.34" />
+              <stop offset="100%" stop-color="#F2B21B" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          ${gridLines}
+          <path d="${areaPath}" fill="url(#revAreaGrad)" />
+          <path d="${linePath}" fill="none" stroke="#E55B0D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          ${dots}
+        </svg>
+        <div class="chart-axis">${axisLabels}</div>
+      </div>`;
+  }
+
+  function buildPaymentDonutSvg(stats) {
+    const total = stats.paidCount + stats.pendingPayCount + stats.failedPayCount;
+    const r = 46;
+    const C = 2 * Math.PI * r;
+    const segments = [
+      { key: "paid", label: "Payées Wave", count: stats.paidCount, color: "#2F7A28" },
+      { key: "pending", label: "En attente", count: stats.pendingPayCount, color: "#F2B21B" },
+      { key: "failed", label: "Annulées / Échouées", count: stats.failedPayCount, color: "#C8281C" }
+    ];
+
+    let offset = 0;
+    const arcs = total > 0
+      ? segments.filter((s) => s.count > 0).map((s) => {
+          const frac = s.count / total;
+          const dash = (frac * C).toFixed(2);
+          const gap = (C - frac * C).toFixed(2);
+          const html = `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${s.color}" stroke-width="14" stroke-dasharray="${dash} ${gap}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 60 60)" stroke-linecap="butt" />`;
+          offset += frac * C;
+          return html;
+        }).join("")
+      : `<circle cx="60" cy="60" r="${r}" fill="none" stroke="rgba(59,26,11,0.1)" stroke-width="14" />`;
+
+    const legend = segments.map((s) => {
+      const pct = total > 0 ? Math.round((s.count / total) * 100) : 0;
+      return `
+        <div class="donut-legend-row">
+          <span class="donut-dot" style="background:${s.color};"></span>
+          <span class="donut-lbl">${esc(s.label)}</span>
+          <strong class="tabular">${s.count} <small>(${pct}%)</small></strong>
+        </div>`;
+    }).join("");
+
+    return `
+      <div class="donut-card-body">
+        <div class="donut-svg-wrap">
+          <svg viewBox="0 0 120 120" width="142" height="142" aria-label="Répartition des paiements">
+            ${arcs}
+          </svg>
+          <div class="donut-center">
+            <strong class="tabular">${stats.collectionRate}%</strong>
+            <span>Encaissé</span>
+          </div>
+        </div>
+        <div class="donut-legend">${legend}</div>
+      </div>`;
   }
 
   function renderDashboard(el) {
     const activeProducts = state.data.products.filter((p) => p.isActive).length;
+    const totalVariants = state.data.products.reduce((s, p) => s + (p.variants || []).length, 0);
     const activePromos = Store.getActivePromotions(state.data.promotions).length;
     const activeCoupons = (state.data.coupons || []).filter((c) => Store.getCouponStatus(c) === "active").length;
-    const stats = buildAnalytics();
-    const recent = state.orders.slice(0, 5);
+    const stats = buildAnalytics(state.dashPeriod);
+    const recent = state.orders.slice(0, 6);
+    const periodLabel = state.dashPeriod === "7d" ? "7 derniers jours" : state.dashPeriod === "30d" ? "30 derniers jours" : "Toutes les périodes";
+    const todayFormatted = (() => {
+      try {
+        return new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+      } catch {
+        return "";
+      }
+    })();
+    const newOrdersCount = state.orders.filter((o) => o.orderStatus === "nouvelle").length;
 
     el.innerHTML = `
       ${
         state.session.mode !== "supabase"
-          ? `<div class="notice-box warn" style="margin-bottom:1.25rem;">
+          ? `<div class="notice-box warn" style="margin-bottom:1.1rem;">
                <strong>Mode Aperçu local actif :</strong> vos modifications sont sauvegardées dans ce navigateur et visibles immédiatement sur <a href="index.html" target="_blank" style="text-decoration:underline;font-weight:700;">la boutique publique</a>. Dès que vous connecterez Supabase dans <code>js/supabase-config.js</code>, elles seront synchronisées en ligne pour tous vos clients.
              </div>`
           : ""
       }
 
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-label">Chiffre d'affaires</div>
-          <div class="kpi-value tabular" style="font-size:1.52rem;">${fmtPrice(stats.revenue)}</div>
-          <div class="kpi-sub">Panier moyen : ${fmtPrice(stats.avgBasket)}</div>
+      <div class="dash-hero">
+        <div class="dash-hero-text">
+          <div class="dash-hero-kicker">
+            <span class="dash-live-dot"></span>
+            ${state.session.mode === "supabase" ? "Supabase connecté en direct" : "Tableau de bord exécutif"} • ${esc(todayFormatted)}
+          </div>
+          <h3>Pilotage ${esc(state.data.brand.name || "Cajou Passion")}</h3>
+          <p>
+            ${newOrdersCount > 0
+              ? `Vous avez <strong>${newOrdersCount} nouvelle(s) commande(s)</strong> à traiter. Suivez vos encaissements Wave, vos ventes et vos zones de livraison.`
+              : `Suivez vos revenus, vos encaissements Wave, vos produits phares et vos livraisons partout en Côte d'Ivoire.`
+            }
+          </p>
         </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Commandes</div>
-          <div class="kpi-value tabular">${state.orders.length}</div>
-          <div class="kpi-sub">${stats.paidCount} payée(s) via Wave</div>
+        <div class="dash-hero-controls">
+          <div class="period-pills" role="tablist" aria-label="Période d'analyse">
+            <button type="button" class="period-pill ${state.dashPeriod === "7d" ? "active" : ""}" data-period="7d">7 jours</button>
+            <button type="button" class="period-pill ${state.dashPeriod === "30d" ? "active" : ""}" data-period="30d">30 jours</button>
+            <button type="button" class="period-pill ${state.dashPeriod === "all" ? "active" : ""}" data-period="all">Tout</button>
+          </div>
+          <button type="button" class="btn btn-outline-white btn-sm" id="dashRefreshBtn">Actualiser</button>
         </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Produits actifs</div>
-          <div class="kpi-value tabular">${activeProducts}</div>
-          <div class="kpi-sub">sur ${state.data.products.length} au catalogue</div>
+      </div>
+
+      <div class="kpi-grid-premium">
+        <div class="kpi-card-p accent-orange">
+          <div class="kpi-top">
+            <span class="kpi-label">Chiffre d'affaires</span>
+            <span class="kpi-icon orange" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            </span>
+          </div>
+          <div class="kpi-value tabular">${fmtPrice(stats.revenue)}</div>
+          <div class="kpi-sub">Panier moyen : <strong class="tabular">${fmtPrice(stats.avgBasket)}</strong></div>
         </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Promos &amp; Codes</div>
+
+        <div class="kpi-card-p accent-blue">
+          <div class="kpi-top">
+            <span class="kpi-label">Encaissé Wave</span>
+            <span class="kpi-icon blue" aria-hidden="true">
+              <img src="assets/images/logo-wave.png" alt="" width="22" height="22" style="border-radius:6px;object-fit:cover;" />
+            </span>
+          </div>
+          <div class="kpi-value tabular">${fmtPrice(stats.paidRevenue)}</div>
+          <div class="kpi-meter"><span style="width:${stats.collectionRate}%;background:linear-gradient(90deg,#1DC8FE,#0B87C7);"></span></div>
+          <div class="kpi-sub">Taux d'encaissement : <strong>${stats.collectionRate}%</strong> (${stats.paidCount} payée${stats.paidCount > 1 ? "s" : ""})</div>
+        </div>
+
+        <div class="kpi-card-p accent-amber">
+          <div class="kpi-top">
+            <span class="kpi-label">Commandes</span>
+            <span class="kpi-icon amber" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+            </span>
+          </div>
+          <div class="kpi-value tabular">${stats.periodOrders.length}</div>
+          <div class="kpi-sub"><strong>${stats.pendingPayCount}</strong> en attente • ${stats.cancelledOrders.length} annulée(s)</div>
+        </div>
+
+        <div class="kpi-card-p accent-green">
+          <div class="kpi-top">
+            <span class="kpi-label">Articles vendus</span>
+            <span class="kpi-icon green" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+            </span>
+          </div>
+          <div class="kpi-value tabular">${stats.totalUnits}</div>
+          <div class="kpi-sub">Pochons &amp; pots sur ${esc(periodLabel.toLowerCase())}</div>
+        </div>
+
+        <div class="kpi-card-p accent-espresso">
+          <div class="kpi-top">
+            <span class="kpi-label">Catalogue actif</span>
+            <span class="kpi-icon espresso" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            </span>
+          </div>
+          <div class="kpi-value tabular">${activeProducts}<small class="kpi-denom">/${state.data.products.length}</small></div>
+          <div class="kpi-sub">${totalVariants} formats configurés</div>
+        </div>
+
+        <div class="kpi-card-p accent-red">
+          <div class="kpi-top">
+            <span class="kpi-label">Promos &amp; Remises</span>
+            <span class="kpi-icon red" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+            </span>
+          </div>
           <div class="kpi-value tabular">${activePromos + activeCoupons}</div>
-          <div class="kpi-sub">${activePromos} promo(s) • ${activeCoupons} code(s)</div>
+          <div class="kpi-sub">${fmtPrice(stats.promoSavings)} de remises accordées</div>
         </div>
+      </div>
+
+      <div class="pipeline-bar">
+        ${stats.pipeline
+          .map(
+            (st) => `
+            <div class="pipeline-step">
+              <span class="pipeline-dot" style="background:${st.color};"></span>
+              <span class="pipeline-label">${esc(st.label)}</span>
+              <strong class="tabular">${st.count}</strong>
+            </div>`
+          )
+          .join("")}
       </div>
 
       <div class="stats-grid">
         <div class="panel" style="margin-bottom:0;">
           <div class="panel-head">
-            <h3>Revenus — 7 derniers jours</h3>
-            <span class="hint">${stats.validOrders.length} commande(s) valide(s)</span>
+            <div>
+              <h3>Courbe des revenus</h3>
+              <span class="hint">${esc(periodLabel)} • ${stats.validOrders.length} commande(s) valide(s)</span>
+            </div>
+            <strong class="tabular" style="font-size:1.05rem;color:var(--orange-dark);">${fmtPrice(stats.revenue)}</strong>
           </div>
-          <div class="chart-bars">
-            ${stats.days
-              .map((d) => {
-                const pct = d.revenue > 0 ? Math.max(8, Math.round((d.revenue / stats.maxDayRev) * 100)) : 0;
-                return `
-                  <div class="chart-col" title="${esc(d.label)} : ${fmtPrice(d.revenue)} (${d.count} cmd)">
-                    <span class="chart-val tabular">${d.revenue > 0 ? (d.revenue >= 1000 ? `${Math.round(d.revenue / 1000)}k` : d.revenue) : ""}</span>
-                    <div class="chart-bar-track">
-                      <div class="chart-bar-fill ${d.revenue === 0 ? "zero" : ""}" style="height:${pct}%;"></div>
-                    </div>
-                  </div>`;
-              })
-              .join("")}
-          </div>
-          <div class="chart-axis">
-            ${stats.days.map((d) => `<span>${esc(d.label)}</span>`).join("")}
-          </div>
+          ${buildRevenueAreaSvg(stats.days, stats.maxDayRev)}
         </div>
 
         <div class="panel" style="margin-bottom:0;">
           <div class="panel-head">
+            <div>
+              <h3>Statuts de paiement Wave</h3>
+              <span class="hint">Répartition sur ${stats.periodOrders.length} commande(s)</span>
+            </div>
+          </div>
+          ${buildPaymentDonutSvg(stats)}
+        </div>
+      </div>
+
+      <div class="stats-grid equal">
+        <div class="panel" style="margin-bottom:0;">
+          <div class="panel-head">
             <h3>Top produits vendus</h3>
+            <span class="hint">Par volume</span>
           </div>
           ${
             stats.topProducts.length === 0
               ? `<p class="hint" style="margin:0;">Les produits les plus commandés apparaîtront ici dès vos premières ventes.</p>`
               : `<div class="hbar-list">
                    ${stats.topProducts
-                     .map(
-                       (p) => `
+                     .map((p, idx) => {
+                       const share = stats.totalUnits > 0 ? Math.round((p.qty / stats.totalUnits) * 100) : 0;
+                       return `
                        <div class="hbar-item">
                          <div class="hbar-head">
-                           <strong>${esc(p.name)}</strong>
-                           <span class="tabular">${p.qty} unité(s) • ${fmtPrice(p.revenue)}</span>
+                           <div class="rank-name"><span class="rank-pill">#${idx + 1}</span><strong>${esc(p.name)}</strong></div>
+                           <span class="tabular">${p.qty} u. • ${share}% • ${fmtPrice(p.revenue)}</span>
                          </div>
                          <div class="hbar-track"><div class="hbar-fill" style="width:${Math.round((p.qty / stats.maxProdQty) * 100)}%;"></div></div>
-                       </div>`
-                     )
+                       </div>`;
+                     })
                      .join("")}
                  </div>`
           }
         </div>
-      </div>
 
-      <div class="stats-grid">
         <div class="panel" style="margin-bottom:0;">
-          <div class="panel-head"><h3>Actions rapides</h3></div>
-          <div class="toolbar">
-            <button type="button" class="btn btn-primary" id="qaAddProduct">+ Ajouter un produit</button>
-            <button type="button" class="btn btn-dark" id="qaAddPromo">+ Promotion</button>
-            <button type="button" class="btn btn-outline" id="qaAddCoupon">+ Code promo</button>
-            <button type="button" class="btn btn-outline" id="qaEditFaq">Modifier FAQ</button>
-            <button type="button" class="btn btn-outline" id="qaExportCsv">Exporter CSV</button>
+          <div class="panel-head">
+            <h3>Villes / Zones les plus livrées</h3>
+            <span class="hint">Côte d'Ivoire</span>
           </div>
-        </div>
-
-        <div class="panel" style="margin-bottom:0;">
-          <div class="panel-head"><h3>Villes / Zones les plus livrées</h3></div>
           ${
             stats.topZones.length === 0
               ? `<p class="hint" style="margin:0;">Répartition géographique des livraisons en Côte d'Ivoire.</p>`
               : `<div class="hbar-list">
                    ${stats.topZones
-                     .map(
-                       (z) => `
+                     .map((z, idx) => {
+                       const share = stats.validOrders.length > 0 ? Math.round((z.count / stats.validOrders.length) * 100) : 0;
+                       return `
                        <div class="hbar-item">
                          <div class="hbar-head">
-                           <strong>${esc(z.label)}</strong>
-                           <span class="tabular">${z.count} cmd • ${fmtPrice(z.revenue)}</span>
+                           <div class="rank-name"><span class="rank-pill green">#${idx + 1}</span><strong>${esc(z.label)}</strong></div>
+                           <span class="tabular">${z.count} cmd • ${share}% • ${fmtPrice(z.revenue)}</span>
                          </div>
                          <div class="hbar-track"><div class="hbar-fill green" style="width:${Math.round((z.count / stats.maxZoneCount) * 100)}%;"></div></div>
-                       </div>`
-                     )
+                       </div>`;
+                     })
                      .join("")}
                  </div>`
           }
@@ -337,28 +587,43 @@
       </div>
 
       <div class="panel">
+        <div class="panel-head"><h3>Actions rapides</h3></div>
+        <div class="toolbar">
+          <button type="button" class="btn btn-primary" id="qaAddProduct">+ Ajouter un produit</button>
+          <button type="button" class="btn btn-dark" id="qaAddPromo">+ Promotion</button>
+          <button type="button" class="btn btn-outline" id="qaAddCoupon">+ Code promo</button>
+          <button type="button" class="btn btn-outline" id="qaEditSocial">Réseaux sociaux</button>
+          <button type="button" class="btn btn-outline" id="qaEditFaq">Modifier FAQ</button>
+          <button type="button" class="btn btn-outline" id="qaExportCsv">Exporter CSV</button>
+        </div>
+      </div>
+
+      <div class="panel">
         <div class="panel-head">
           <h3>Dernières commandes</h3>
-          <button type="button" class="btn btn-outline btn-sm" id="qaSeeOrders">Voir tout</button>
+          <button type="button" class="btn btn-outline btn-sm" id="qaSeeOrders">Voir tout (${state.orders.length})</button>
         </div>
         ${
           recent.length === 0
             ? `<p style="color:var(--ink-muted);margin:0;">Aucune commande enregistrée pour le moment. Les commandes passées sur la boutique apparaîtront ici automatiquement.</p>`
             : `<div class="table-wrap">
                  <table>
-                   <thead><tr><th>Réf.</th><th>Client</th><th>Destination</th><th>Total</th><th>Statut</th></tr></thead>
+                   <thead><tr><th>Réf.</th><th>Client</th><th>Destination</th><th>Articles</th><th>Total</th><th>Paiement</th><th>Statut</th></tr></thead>
                    <tbody>
                      ${recent
-                       .map(
-                         (o) => `
+                       .map((o) => {
+                         const qty = (o.items || []).reduce((s, it) => s + (Number(it.qty) || 0), 0);
+                         return `
                          <tr>
-                           <td><strong class="tabular">${esc(o.ref)}</strong></td>
+                           <td><strong class="tabular">${esc(o.ref)}</strong><br/><small style="color:var(--ink-muted);">${esc(fmtDate(o.createdAt))}</small></td>
                            <td>${esc(o.customer?.name || "")}<br/><small style="color:var(--ink-muted);">${esc(o.customer?.phone || "")}</small></td>
-                           <td>${esc(o.zone?.label || "")}</td>
+                           <td>${esc((o.zone?.label || "").split("—")[0].trim())}</td>
+                           <td class="tabular">${qty}</td>
                            <td><strong class="tabular">${fmtPrice(o.total)}</strong></td>
+                           <td><span class="badge ${esc(o.paymentStatus || "en_attente")}">${esc(o.paymentStatus || "en_attente")}</span></td>
                            <td><span class="badge ${esc(o.orderStatus)}">${esc(o.orderStatus)}</span></td>
-                         </tr>`
-                       )
+                         </tr>`;
+                       })
                        .join("")}
                    </tbody>
                  </table>
@@ -367,9 +632,20 @@
       </div>
     `;
 
+    el.querySelectorAll("[data-period]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.dashPeriod = btn.getAttribute("data-period") || "7d";
+        renderDashboard(el);
+      });
+    });
+    document.getElementById("dashRefreshBtn")?.addEventListener("click", async () => {
+      await refreshData();
+      toast("Tableau de bord actualisé ✓");
+    });
     document.getElementById("qaAddProduct")?.addEventListener("click", () => openProductModal(null));
     document.getElementById("qaAddPromo")?.addEventListener("click", () => openPromoModal(null));
     document.getElementById("qaAddCoupon")?.addEventListener("click", () => openCouponModal(null));
+    document.getElementById("qaEditSocial")?.addEventListener("click", () => setView("settings"));
     document.getElementById("qaEditFaq")?.addEventListener("click", () => setView("faq"));
     document.getElementById("qaExportCsv")?.addEventListener("click", () => exportOrdersCsv(state.orders));
     document.getElementById("qaSeeOrders")?.addEventListener("click", () => setView("orders"));
@@ -1529,20 +1805,61 @@
         </div>
 
         <div class="panel">
-          <div class="panel-head"><h3>Paiement Wave Business</h3></div>
+          <div class="panel-head"><h3>Réseaux sociaux (Facebook, TikTok &amp; Instagram)</h3></div>
           <div class="form-grid">
-            <div class="field"><label for="stWaveName">Nom du compte marchand</label><input class="input" id="stWaveName" value="${esc(wave.merchantName || "")}" /></div>
-            <div class="field"><label for="stWavePhone">Numéro Wave Business</label><input class="input" id="stWavePhone" value="${esc(wave.phoneNumber || "")}" placeholder="+225 ..." /></div>
-            <div class="field full"><label for="stWaveLink">Lien marchand Wave Business (pay.wave.com/m/...)</label><input class="input" id="stWaveLink" value="${esc(wave.merchantLink || "")}" placeholder="https://pay.wave.com/m/M_ci_.../c/ci/" /></div>
+            <div class="field full">
+              <label for="stFacebookUrl">Page Facebook</label>
+              <input class="input" id="stFacebookUrl" type="url" value="${esc(brand.facebookUrl || "")}" placeholder="https://www.facebook.com/votrepage" />
+            </div>
+            <div class="field full">
+              <label for="stTiktokUrl">Compte TikTok</label>
+              <input class="input" id="stTiktokUrl" type="url" value="${esc(brand.tiktokUrl || "")}" placeholder="https://www.tiktok.com/@votrecompte" />
+            </div>
+            <div class="field full">
+              <label for="stInstagramUrl">Compte Instagram</label>
+              <input class="input" id="stInstagramUrl" type="url" value="${esc(brand.instagramUrl || "")}" placeholder="https://www.instagram.com/votrecompte" />
+            </div>
+          </div>
+          <small style="display:block;margin-top:0.55rem;color:var(--ink-muted);font-size:0.78rem;">Les logos officiels s'affichent automatiquement dans la section Communauté et le pied de page de votre boutique.</small>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3>Paiement Wave Business (QR Code)</h3></div>
+          <div class="form-grid">
+            <div class="field"><label for="stWaveName">Nom du compte Wave Business</label><input class="input" id="stWaveName" value="${esc(wave.merchantName || "")}" /></div>
+            <div class="field"><label for="stWavePhone">Numéro Wave Business (affiché en secours)</label><input class="input" id="stWavePhone" value="${esc(wave.phoneNumber || "")}" placeholder="+225 ..." /></div>
+            <div class="field full">
+              <label for="stWaveQrUrl">QR Code Wave Business (photo ou capture d'écran)</label>
+              <div style="display:flex;gap:0.9rem;align-items:center;flex-wrap:wrap;margin-top:0.2rem;">
+                <div style="width:92px;height:92px;border-radius:12px;border:1.5px dashed var(--border-strong);background:#fff;display:grid;place-items:center;overflow:hidden;flex-shrink:0;">
+                  ${wave.qrCodeUrl
+                    ? `<img id="stWaveQrPreview" src="${esc(wave.qrCodeUrl)}" alt="Aperçu QR Wave" style="width:100%;height:100%;object-fit:contain;" />`
+                    : `<img id="stWaveQrPreview" src="" alt="" style="width:100%;height:100%;object-fit:contain;display:none;" /><span id="stWaveQrEmpty" style="font-size:0.7rem;color:var(--muted);text-align:center;padding:0.25rem;">Aucun QR</span>`
+                  }
+                </div>
+                <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:0.45rem;">
+                  <input class="input" id="stWaveQrUrl" value="${esc(wave.qrCodeUrl || "")}" placeholder="URL de l'image ou importez votre QR code ci-dessous" />
+                  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+                    <label class="btn btn-dark btn-sm" style="cursor:pointer;">
+                      Importer le QR code
+                      <input type="file" id="stWaveQrFile" accept="image/*" hidden />
+                    </label>
+                    <button type="button" class="btn btn-outline btn-sm" id="stWaveQrClearBtn">Retirer</button>
+                  </div>
+                  <small style="color:var(--muted);font-size:0.76rem;">Ce QR code s'affiche au client juste après la validation de sa commande pour qu'il scanne et paie avec son application Wave.</small>
+                </div>
+              </div>
+            </div>
+            <div class="field full"><label for="stWaveLink">Lien marchand Wave Business (optionnel — ex : pay.wave.com/m/...)</label><input class="input" id="stWaveLink" value="${esc(wave.merchantLink || "")}" placeholder="https://pay.wave.com/m/M_ci_.../c/ci/" /></div>
             <div class="field">
               <label for="stWaveMode">Mode Wave</label>
               <select class="select" id="stWaveMode">
-                <option value="merchant_link" ${wave.mode === "merchant_link" ? "selected" : ""}>Lien marchand direct (Sans serveur)</option>
+                <option value="merchant_link" ${wave.mode === "merchant_link" ? "selected" : ""}>QR code / Lien marchand (Sans serveur)</option>
                 <option value="api" ${wave.mode === "api" ? "selected" : ""}>API Wave Checkout v1 (Serveur Node)</option>
               </select>
             </div>
             <div class="field"><label for="stWaveApi">Endpoint API serveur</label><input class="input" id="stWaveApi" value="${esc(wave.apiEndpoint || "/api/wave/checkout")}" /></div>
-            <div class="field full"><label for="stWaveInst">Instructions affichées au client</label><textarea class="textarea" id="stWaveInst" rows="2">${esc(wave.instructions || "")}</textarea></div>
+            <div class="field full"><label for="stWaveInst">Instructions affichées sous le QR code</label><textarea class="textarea" id="stWaveInst" rows="2">${esc(wave.instructions || "")}</textarea></div>
           </div>
         </div>
 
@@ -1551,6 +1868,40 @@
         </div>
       </form>
     `;
+
+    const qrInput = document.getElementById("stWaveQrUrl");
+    const qrPreview = document.getElementById("stWaveQrPreview");
+    const qrEmpty = document.getElementById("stWaveQrEmpty");
+    const syncQrPreview = (url) => {
+      if (!qrPreview) return;
+      if (url) {
+        qrPreview.src = url;
+        qrPreview.style.display = "block";
+        if (qrEmpty) qrEmpty.style.display = "none";
+      } else {
+        qrPreview.src = "";
+        qrPreview.style.display = "none";
+        if (qrEmpty) qrEmpty.style.display = "inline";
+      }
+    };
+    qrInput?.addEventListener("input", () => syncQrPreview(qrInput.value.trim()));
+    document.getElementById("stWaveQrClearBtn")?.addEventListener("click", () => {
+      if (qrInput) qrInput.value = "";
+      syncQrPreview("");
+    });
+    document.getElementById("stWaveQrFile")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        toast("Chargement du QR code...");
+        const url = await Store.uploadProductImage(file);
+        if (qrInput) qrInput.value = url;
+        syncQrPreview(url);
+        toast("QR code chargé — cliquez sur Enregistrer ✓");
+      } catch (err) {
+        toast("Erreur import QR : " + err.message);
+      }
+    });
 
     document.getElementById("settingsForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1567,12 +1918,16 @@
             displayPhone: document.getElementById("stPhone").value.trim(),
             email: document.getElementById("stEmail").value.trim(),
             location: document.getElementById("stLocation").value.trim(),
-            currency: document.getElementById("stCurrency").value.trim() || "FCFA"
+            currency: document.getElementById("stCurrency").value.trim() || "FCFA",
+            facebookUrl: document.getElementById("stFacebookUrl").value.trim(),
+            tiktokUrl: document.getElementById("stTiktokUrl").value.trim(),
+            instagramUrl: document.getElementById("stInstagramUrl").value.trim()
           },
           {
             enabled: true,
             merchantName: document.getElementById("stWaveName").value.trim(),
             phoneNumber: document.getElementById("stWavePhone").value.trim(),
+            qrCodeUrl: document.getElementById("stWaveQrUrl").value.trim(),
             merchantLink: document.getElementById("stWaveLink").value.trim(),
             mode: document.getElementById("stWaveMode").value,
             apiEndpoint: document.getElementById("stWaveApi").value.trim(),
