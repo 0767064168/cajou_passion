@@ -716,12 +716,21 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
             </span>
           </button>
-          <div class="faq-answer" style="${idx === 0 ? "max-height:300px;" : ""}">
+          <div class="faq-answer">
             <div class="faq-answer-inner">${escapeHtml(item.a)}</div>
           </div>
         </div>`
       )
       .join("");
+
+    // Mesure la vraie hauteur du premier élément ouvert (évite toute coupure de texte)
+    const syncOpenFaqHeight = () => {
+      list.querySelectorAll(".faq-item.open .faq-answer").forEach((ans) => {
+        ans.style.maxHeight = `${ans.scrollHeight + 12}px`;
+      });
+    };
+    requestAnimationFrame(syncOpenFaqHeight);
+    window.addEventListener("resize", syncOpenFaqHeight, { passive: true });
 
     list.querySelectorAll(".faq-trigger").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -735,7 +744,7 @@
         });
         if (!isOpen) {
           item.classList.add("open");
-          answer.style.maxHeight = `${answer.scrollHeight}px`;
+          answer.style.maxHeight = `${answer.scrollHeight + 12}px`;
           btn.setAttribute("aria-expanded", "true");
         }
       });
