@@ -1836,8 +1836,13 @@
             <div class="field full"><label for="stHeroTitle">Titre principal (Hero — HTML léger autorisé ex: &lt;em&gt;)</label><input class="input" id="stHeroTitle" value="${esc(brand.heroTitle || "")}" /></div>
             <div class="field full"><label for="stHeroLead">Sous-titre principal (Hero)</label><textarea class="textarea" id="stHeroLead" rows="2">${esc(brand.heroLead || "")}</textarea></div>
             <div class="field full"><label for="stDesc">Description courte (pied de page)</label><textarea class="textarea" id="stDesc" rows="2">${esc(brand.description || "")}</textarea></div>
-            <div class="field"><label for="stWa">Numéro WhatsApp (format 22507... — optionnel)</label><input class="input" id="stWa" value="${esc(brand.whatsappNumber || "")}" placeholder="Laissez vide tant que non prêt" /></div>
+            <div class="field"><label for="stWa">Numéro WhatsApp (format 22507... — optionnel)</label><input class="input" id="stWa" value="${esc(brand.whatsappNumber || "")}" placeholder="Ex : 2250700000000" /></div>
             <div class="field"><label for="stPhone">Téléphone affiché</label><input class="input" id="stPhone" value="${esc(brand.displayPhone || "")}" placeholder="+225 ..." /></div>
+            <div class="field full">
+              <label for="stWaMsg">Message de bienvenue WhatsApp pré-rempli</label>
+              <textarea class="textarea" id="stWaMsg" rows="2" placeholder="Bonjour Cajou Passion ! Je souhaite avoir des informations sur vos produits...">${esc(brand.whatsappMessage || "")}</textarea>
+              <small style="color:var(--ink-muted);font-size:0.75rem;">Utilisé automatiquement quand un client clique sur le bouton WhatsApp flottant ou « Écrire sur WhatsApp ».</small>
+            </div>
             <div class="field"><label for="stEmail">Email de contact</label><input class="input" id="stEmail" value="${esc(brand.email || "")}" /></div>
             <div class="field"><label for="stLocation">Localisation</label><input class="input" id="stLocation" value="${esc(brand.location || "Côte d'Ivoire")}" /></div>
             <div class="field"><label for="stCurrency">Devise</label><input class="input" id="stCurrency" value="${esc(brand.currency || "FCFA")}" /></div>
@@ -1955,6 +1960,7 @@
             heroLead: document.getElementById("stHeroLead").value.trim(),
             description: document.getElementById("stDesc").value.trim(),
             whatsappNumber: document.getElementById("stWa").value.trim(),
+            whatsappMessage: document.getElementById("stWaMsg").value.trim(),
             displayPhone: document.getElementById("stPhone").value.trim(),
             email: document.getElementById("stEmail").value.trim(),
             location: document.getElementById("stLocation").value.trim(),

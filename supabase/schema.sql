@@ -66,6 +66,7 @@ create table if not exists public.site_settings (
   hero_lead text not null default 'Découvrez nos pochons kraft fraîcheur en 50g et 100g — Piment, Poivre, Curcuma, Torréfié & Salé — ainsi que notre pâte et beurre d''amande préparés artisanalement.',
   currency text not null default 'FCFA',
   whatsapp_number text not null default '2250700000000',
+  whatsapp_message text not null default 'Bonjour Cajou Passion ! Je souhaite avoir des informations sur vos produits et passer commande.',
   display_phone text not null default '+225 07 00 00 00 00',
   email text not null default 'commandes@cajoupassion.ci',
   location text not null default 'Côte d''Ivoire',
@@ -88,6 +89,7 @@ alter table public.site_settings add column if not exists wave_qr_url text not n
 alter table public.site_settings add column if not exists facebook_url text not null default '';
 alter table public.site_settings add column if not exists tiktok_url text not null default '';
 alter table public.site_settings add column if not exists instagram_url text not null default '';
+alter table public.site_settings add column if not exists whatsapp_message text not null default 'Bonjour Cajou Passion ! Je souhaite avoir des informations sur vos produits et passer commande.';
 
 drop trigger if exists trg_site_settings_updated on public.site_settings;
 create trigger trg_site_settings_updated

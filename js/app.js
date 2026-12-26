@@ -233,7 +233,9 @@
     if (footerLocation) footerLocation.textContent = brand.location || "Côte d'Ivoire";
 
     const waNum = sanitizePhoneForWa(brand.whatsappNumber);
-    const waIntro = encodeURIComponent(`Bonjour ${brand.name}, je souhaite avoir des informations sur vos produits.`);
+    const defaultWaMsg = `Bonjour ${brand.name} ! Je souhaite avoir des informations sur vos produits et passer commande.`;
+    const waIntroText = (brand.whatsappMessage || "").trim() || defaultWaMsg;
+    const waIntro = encodeURIComponent(waIntroText);
     const waHref = waNum ? `https://wa.me/${waNum}?text=${waIntro}` : "";
 
     if (footerWa) {

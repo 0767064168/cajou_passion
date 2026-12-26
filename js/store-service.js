@@ -56,6 +56,7 @@
         heroLead: row.hero_lead || def.brand.heroLead,
         currency: row.currency || "FCFA",
         whatsappNumber: row.whatsapp_number || "",
+        whatsappMessage: row.whatsapp_message || def.brand.whatsappMessage || "",
         displayPhone: row.display_phone || "",
         email: row.email || "",
         location: row.location || "Côte d'Ivoire",
@@ -242,6 +243,7 @@
             const defBrand = window.CAJOU_DEFAULT_CONFIG.brand;
             if (!parsed.brand) parsed.brand = {};
             if (!parsed.brand.whatsappNumber) parsed.brand.whatsappNumber = defBrand.whatsappNumber;
+            if (!parsed.brand.whatsappMessage) parsed.brand.whatsappMessage = defBrand.whatsappMessage;
             if (!parsed.brand.displayPhone) parsed.brand.displayPhone = defBrand.displayPhone;
             parsed.v16WaSeeded = true;
             try {
@@ -920,6 +922,7 @@
         hero_lead: brand.heroLead || "",
         currency: brand.currency || "FCFA",
         whatsapp_number: brand.whatsappNumber || "",
+        whatsapp_message: brand.whatsappMessage || "",
         display_phone: brand.displayPhone || "",
         email: brand.email || "",
         location: brand.location || "Côte d'Ivoire",

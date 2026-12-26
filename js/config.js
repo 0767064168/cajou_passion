@@ -23,6 +23,7 @@ window.CAJOU_DEFAULT_CONFIG = {
       "Découvrez nos pochons kraft fraîcheur en <strong>50g</strong> et <strong>100g</strong> — Piment, Poivre, Curcuma, Torréfié &amp; Salé — ainsi que notre pâte et beurre d'amande préparés artisanalement.",
     currency: "FCFA",
     whatsappNumber: "2250700000000", // Numéro par défaut (à remplacer par votre vrai numéro dans admin.html → Site & Wave)
+    whatsappMessage: "Bonjour Cajou Passion ! Je souhaite avoir des informations sur vos produits et passer commande.",
     displayPhone: "+225 07 00 00 00 00",
     email: "commandes@cajoupassion.ci",
     location: "Côte d'Ivoire",
