@@ -4142,3 +4142,85 @@ button {
 .product-card.coffret-card:hover .product-media img {
   transform: scale(1.018);
 }
+
+
+/* ============================================================================
+ * Floating WhatsApp Quick-Contact Button
+ * ========================================================================== */
+@keyframes waPulseRing {
+  0% {
+    box-shadow: 0 10px 26px rgba(31, 168, 85, 0.36), 0 0 0 0 rgba(31, 168, 85, 0.48);
+  }
+  70% {
+    box-shadow: 0 10px 26px rgba(31, 168, 85, 0.36), 0 0 0 12px rgba(31, 168, 85, 0);
+  }
+  100% {
+    box-shadow: 0 10px 26px rgba(31, 168, 85, 0.36), 0 0 0 0 rgba(31, 168, 85, 0);
+  }
+}
+
+.floating-wa-btn {
+  position: fixed;
+  right: 1.35rem;
+  bottom: 1.35rem;
+  z-index: 44;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 54px;
+  padding: 0 1.15rem 0 0.95rem;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #25D366 0%, #179E4C 100%);
+  color: #FFFFFF;
+  font-size: 0.88rem;
+  font-weight: 800;
+  text-decoration: none;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 10px 26px rgba(31, 168, 85, 0.36);
+  transition: bottom 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s ease, filter 0.24s ease;
+  animation: waPulseRing 2.8s ease-out infinite;
+}
+
+.floating-wa-btn:hover {
+  transform: translateY(-3px) scale(1.04);
+  filter: brightness(1.05);
+}
+
+/* Lifts cleanly above the floating cart bar when items are in cart */
+body.has-cart-items .floating-wa-btn {
+  bottom: 5.75rem;
+}
+
+body.modal-open .floating-wa-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 680px) {
+  .floating-wa-btn {
+    right: 0.95rem;
+    bottom: 0.95rem;
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    justify-content: center;
+  }
+  .floating-wa-label {
+    display: none;
+  }
+  body.has-cart-items .floating-wa-btn {
+    bottom: 5.55rem;
+  }
+}
+
+@media print {
+  .floating-wa-btn {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floating-wa-btn {
+    animation: none !important;
+  }
+}

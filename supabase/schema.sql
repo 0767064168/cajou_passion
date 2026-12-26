@@ -65,8 +65,8 @@ create table if not exists public.site_settings (
   hero_title text not null default 'L''amande de cajou croquante, sublimée au naturel.',
   hero_lead text not null default 'Découvrez nos pochons kraft fraîcheur en 50g et 100g — Piment, Poivre, Curcuma, Torréfié & Salé — ainsi que notre pâte et beurre d''amande préparés artisanalement.',
   currency text not null default 'FCFA',
-  whatsapp_number text not null default '',
-  display_phone text not null default '',
+  whatsapp_number text not null default '2250700000000',
+  display_phone text not null default '+225 07 00 00 00 00',
   email text not null default 'commandes@cajoupassion.ci',
   location text not null default 'Côte d''Ivoire',
   facebook_url text not null default '',
@@ -538,6 +538,11 @@ set label = 'Pochon 50g',
     weight = '50g'
 where product_id in ('piment', 'poivre', 'curcuma', 'torrefie', 'simple')
   and (weight = '500g' or label = 'Pochon 500g');
+
+update public.site_settings
+set whatsapp_number = '2250700000000',
+    display_phone = case when coalesce(display_phone, '') = '' then '+225 07 00 00 00 00' else display_phone end
+where id = 'default' and coalesce(whatsapp_number, '') = '';
 
 update public.site_settings
 set hero_lead = 'Découvrez nos pochons kraft fraîcheur en 50g et 100g — Piment, Poivre, Curcuma, Torréfié & Salé — ainsi que notre pâte et beurre d''amande préparés artisanalement.'

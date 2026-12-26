@@ -221,6 +221,7 @@
     const footerEmail = document.getElementById("footerEmail");
     const footerLocation = document.getElementById("footerLocation");
     const footerWa = document.getElementById("footerWhatsappLink");
+    const floatingWa = document.getElementById("floatingWhatsappBtn");
     const waveSubtitle = document.getElementById("waveHighlightSubtitle");
     const yearNow = document.getElementById("yearNow");
 
@@ -231,14 +232,24 @@
     if (footerEmail) footerEmail.textContent = brand.email || "";
     if (footerLocation) footerLocation.textContent = brand.location || "Côte d'Ivoire";
 
+    const waNum = sanitizePhoneForWa(brand.whatsappNumber);
+    const waIntro = encodeURIComponent(`Bonjour ${brand.name}, je souhaite avoir des informations sur vos produits.`);
+    const waHref = waNum ? `https://wa.me/${waNum}?text=${waIntro}` : "";
+
     if (footerWa) {
-      const waNum = sanitizePhoneForWa(brand.whatsappNumber);
-      if (waNum) {
-        const intro = encodeURIComponent(`Bonjour ${brand.name}, je souhaite avoir des informations sur vos produits.`);
-        footerWa.href = `https://wa.me/${waNum}?text=${intro}`;
+      if (waHref) {
+        footerWa.href = waHref;
         footerWa.style.display = "inline-flex";
       } else {
         footerWa.style.display = "none";
+      }
+    }
+    if (floatingWa) {
+      if (waHref) {
+        floatingWa.href = waHref;
+        floatingWa.style.display = "inline-flex";
+      } else {
+        floatingWa.style.display = "none";
       }
     }
 
@@ -511,6 +522,7 @@
     if (floatingBar) {
       const wasVisible = floatingBar.classList.contains("visible");
       floatingBar.classList.toggle("visible", count > 0);
+      document.body.classList.toggle("has-cart-items", count > 0);
       if (bump && count > 0) {
         floatingBar.classList.remove("pulse-add");
         void floatingBar.offsetWidth;

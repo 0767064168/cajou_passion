@@ -237,6 +237,17 @@
               localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
             } catch {}
           }
+          // Migration v16 : active un numéro WhatsApp par défaut tant qu'aucun numéro réel n'est renseigné
+          if (!parsed.v16WaSeeded) {
+            const defBrand = window.CAJOU_DEFAULT_CONFIG.brand;
+            if (!parsed.brand) parsed.brand = {};
+            if (!parsed.brand.whatsappNumber) parsed.brand.whatsappNumber = defBrand.whatsappNumber;
+            if (!parsed.brand.displayPhone) parsed.brand.displayPhone = defBrand.displayPhone;
+            parsed.v16WaSeeded = true;
+            try {
+              localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
+            } catch {}
+          }
           return parsed;
         }
       }
