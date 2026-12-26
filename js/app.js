@@ -458,7 +458,7 @@
           <span>Idéal à offrir ou partager</span>
         </div>
         <div class="product-grid two-col">
-          ${coffrets.map((p) => renderProductCard(p, true)).join("")}
+          ${coffrets.map((p) => renderProductCard(p, false)).join("")}
         </div>
       `;
     }
