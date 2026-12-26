@@ -72,16 +72,13 @@
     if (!box) return;
 
     if (Store.isSupabaseConfigured) {
-      box.innerHTML = `<div class="notice-box ok">✓ <strong>Supabase connecté.</strong> Connectez-vous avec votre compte administrateur.</div>`;
+      box.innerHTML = "";
       if (submitBtn) submitBtn.disabled = false;
       if (form) form.style.display = "flex";
     } else {
       box.innerHTML = `
         <div class="notice-box warn">
-          <strong>Configuration Supabase en attente :</strong><br/>
-          1. Exécutez <code>supabase/schema.sql</code> dans votre projet Supabase.<br/>
-          2. Renseignez <code>url</code> et <code>anonKey</code> dans <code>js/supabase-config.js</code>.<br/>
-          En attendant, utilisez le bouton <strong>Aperçu local</strong> ci-dessous pour tout tester.
+          Connexion serveur non configurée. Utilisez <strong>Ouvrir en mode Aperçu local</strong> pour tester.
         </div>`;
       if (submitBtn) submitBtn.disabled = true;
     }
@@ -135,6 +132,7 @@
     delivery: "Livraisons (Côte d'Ivoire)",
     reviews: "Avis clients & Témoignages",
     faq: "Gestion de la FAQ",
+    admins: "Administrateurs & Sécurité",
     settings: "Contenu du site & Wave Business"
   };
 
@@ -164,6 +162,7 @@
     else if (state.view === "delivery") renderDelivery(content);
     else if (state.view === "reviews") renderReviewsAdmin(content);
     else if (state.view === "faq") renderFaqAdmin(content);
+    else if (state.view === "admins") renderAdmins(content);
     else if (state.view === "settings") renderSettings(content);
   }
 
@@ -420,13 +419,6 @@
     });
 
     el.innerHTML = `
-      ${
-        state.session.mode !== "supabase"
-          ? `<div class="notice-box warn" style="margin-bottom:1.1rem;">
-               <strong>Mode Aperçu local actif :</strong> vos modifications sont sauvegardées dans ce navigateur et visibles immédiatement sur <a href="index.html" target="_blank" style="text-decoration:underline;font-weight:700;">la boutique publique</a>. Dès que vous connecterez Supabase dans <code>js/supabase-config.js</code>, elles seront synchronisées en ligne pour tous vos clients.
-             </div>`
-          : ""
-      }
       ${
         lowStockItems.length > 0
           ? `<div class="notice-box warn" style="margin-bottom:1.1rem;border-color:rgba(200,40,28,0.3);background:#FFF1EE;color:#7C1C13;">
@@ -2209,6 +2201,228 @@
         toast("Erreur : " + err.message);
       }
     });
+  }
+
+  /* --------------------------------------------------------------------------
+   * 5d. Administrateurs & Sécurité (Changement de mot de passe + Équipe admin)
+   * ------------------------------------------------------------------------ */
+  async function renderAdmins(el) {
+    const currentEmail = (state.session?.email || "").toLowerCase();
+    const currentUserId = state.session?.user?.id || "";
+
+    el.innerHTML = `
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>Changer mon mot de passe</h3>
+            <p class="hint" style="margin:2px 0 0;">Compte connecté : <strong>${esc(state.session?.email || "Administrateur")}</strong></p>
+          </div>
+        </div>
+        <form id="changePasswordForm">
+          <div class="form-grid">
+            <div class="field">
+              <label for="admNewPwd">Nouveau mot de passe (min. 8 caractères) *</label>
+              <input class="input" type="password" id="admNewPwd" minlength="8" placeholder="••••••••" autocomplete="new-password" required />
+            </div>
+            <div class="field">
+              <label for="admConfirmPwd">Confirmer le nouveau mot de passe *</label>
+              <input class="input" type="password" id="admConfirmPwd" minlength="8" placeholder="••••••••" autocomplete="new-password" required />
+            </div>
+          </div>
+          <div id="changePwdFeedback" style="font-size:0.82rem;font-weight:600;margin-top:0.55rem;"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-top:0.9rem;">
+            <label class="check-inline"><input type="checkbox" id="togglePwdVisibility" /> Afficher les mots de passe</label>
+            <button type="submit" class="btn btn-primary" id="changePwdBtn">Mettre à jour le mot de passe</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>Créer / ajouter un administrateur</h3>
+            <p class="hint" style="margin:2px 0 0;">Ajoutez un nouveau compte administrateur ou collaborateur pour gérer la boutique et les commandes.</p>
+          </div>
+        </div>
+        <form id="createAdminForm">
+          <div class="form-grid">
+            <div class="field">
+              <label for="newAdmName">Nom complet *</label>
+              <input class="input" id="newAdmName" placeholder="Ex : Kouassi Marie" required />
+            </div>
+            <div class="field">
+              <label for="newAdmEmail">Adresse email *</label>
+              <input class="input" type="email" id="newAdmEmail" placeholder="collegue@cajoupassion.ci" required />
+            </div>
+            <div class="field">
+              <label for="newAdmRole">Rôle</label>
+              <select class="select" id="newAdmRole">
+                <option value="admin">Administrateur (accès complet + équipe)</option>
+                <option value="staff">Collaborateur (produits, promos &amp; commandes)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="newAdmPwd">Mot de passe provisoire (min. 8 car.)</label>
+              <input class="input" type="password" id="newAdmPwd" minlength="8" placeholder="Optionnel si le compte existe déjà" autocomplete="new-password" />
+            </div>
+          </div>
+          <div id="createAdmFeedback" style="font-size:0.82rem;font-weight:600;margin-top:0.55rem;"></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:0.9rem;">
+            <button type="submit" class="btn btn-dark" id="createAdmBtn">+ Créer l'administrateur</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Équipe administratrice</h3>
+        </div>
+        <div id="adminsListWrap"><p style="color:var(--ink-muted);">Chargement...</p></div>
+      </div>
+    `;
+
+    const loadAdminsTable = async () => {
+      const wrap = document.getElementById("adminsListWrap");
+      if (!wrap) return;
+      try {
+        const { active, pending } = await Store.listAdmins();
+        if (active.length === 0 && pending.length === 0) {
+          wrap.innerHTML = `<p style="color:var(--ink-muted);">Aucun administrateur enregistré.</p>`;
+          return;
+        }
+        const activeRows = active.map((a) => {
+          const isSelf = (currentUserId && a.user_id === currentUserId) || (currentEmail && String(a.email).toLowerCase() === currentEmail);
+          return `
+            <tr>
+              <td><strong>${esc(a.full_name || "Administrateur")}</strong>${isSelf ? ` <span class="badge active" style="margin-left:0.35rem;">Vous</span>` : ""}</td>
+              <td>${esc(a.email)}</td>
+              <td><span class="badge ${a.role === "admin" ? "active" : "scheduled"}">${a.role === "admin" ? "Administrateur" : "Collaborateur"}</span></td>
+              <td><span class="badge active">Actif</span></td>
+              <td>
+                <button type="button" class="btn btn-danger btn-sm" data-del-adm="${esc(a.user_id || "")}" data-del-email="${esc(a.email)}" data-del-pending="0" ${isSelf ? "disabled title='Vous ne pouvez pas vous retirer'" : ""}>Retirer</button>
+              </td>
+            </tr>`;
+        });
+        const pendingRows = pending.map(
+          (p) => `
+            <tr>
+              <td><strong>${esc(p.full_name || "Administrateur")}</strong></td>
+              <td>${esc(p.email)}</td>
+              <td><span class="badge ${p.role === "admin" ? "active" : "scheduled"}">${p.role === "admin" ? "Administrateur" : "Collaborateur"}</span></td>
+              <td><span class="badge scheduled">En attente</span></td>
+              <td>
+                <button type="button" class="btn btn-danger btn-sm" data-del-adm="" data-del-email="${esc(p.email)}" data-del-pending="1">Annuler</button>
+              </td>
+            </tr>`
+        );
+
+        wrap.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Nom</th><th>Email</th><th>Rôle</th><th>Statut</th><th>Action</th></tr></thead>
+              <tbody>${activeRows.concat(pendingRows).join("")}</tbody>
+            </table>
+          </div>`;
+
+        wrap.querySelectorAll("[data-del-adm]").forEach((btn) =>
+          btn.addEventListener("click", async () => {
+            const isPending = btn.dataset.delPending === "1";
+            const label = isPending ? "annuler cette invitation" : "retirer cet administrateur";
+            if (!confirm(`Voulez-vous vraiment ${label} (${btn.dataset.delEmail}) ?`)) return;
+            try {
+              await Store.removeAdmin({
+                userId: btn.dataset.delAdm,
+                email: btn.dataset.delEmail,
+                isPending
+              });
+              toast(isPending ? "Invitation annulée" : "Administrateur retiré");
+              await loadAdminsTable();
+            } catch (err) {
+              toast("Erreur : " + err.message);
+            }
+          })
+        );
+      } catch (err) {
+        wrap.innerHTML = `<p style="color:var(--red);">Impossible de charger la liste : ${esc(err.message)}</p>`;
+      }
+    };
+
+    document.getElementById("togglePwdVisibility")?.addEventListener("change", (e) => {
+      const t = e.target.checked ? "text" : "password";
+      document.getElementById("admNewPwd").type = t;
+      document.getElementById("admConfirmPwd").type = t;
+    });
+
+    document.getElementById("changePasswordForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fb = document.getElementById("changePwdFeedback");
+      const btn = document.getElementById("changePwdBtn");
+      const p1 = document.getElementById("admNewPwd").value;
+      const p2 = document.getElementById("admConfirmPwd").value;
+      if (p1.length < 8) {
+        fb.style.color = "var(--red)";
+        fb.textContent = "Le mot de passe doit contenir au moins 8 caractères.";
+        return;
+      }
+      if (p1 !== p2) {
+        fb.style.color = "var(--red)";
+        fb.textContent = "Les deux mots de passe ne correspondent pas.";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "Mise à jour...";
+      try {
+        const res = await Store.changePassword(p1);
+        fb.style.color = "var(--green)";
+        fb.textContent = `✓ ${res.message}`;
+        e.currentTarget.reset();
+        toast("Mot de passe mis à jour ✓");
+      } catch (err) {
+        fb.style.color = "var(--red)";
+        fb.textContent = err.message || "Impossible de modifier le mot de passe.";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Mettre à jour le mot de passe";
+      }
+    });
+
+    document.getElementById("createAdminForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fb = document.getElementById("createAdmFeedback");
+      const btn = document.getElementById("createAdmBtn");
+      const payload = {
+        fullName: document.getElementById("newAdmName").value.trim(),
+        email: document.getElementById("newAdmEmail").value.trim(),
+        role: document.getElementById("newAdmRole").value,
+        password: document.getElementById("newAdmPwd").value
+      };
+      btn.disabled = true;
+      btn.textContent = "Création...";
+      try {
+        const res = await Store.createAdminAccount(payload);
+        fb.style.color = "var(--green)";
+        if (res.needsEmailConfirm) {
+          fb.textContent = `✓ Compte créé pour ${res.email}. Dès validation du lien reçu par email, ses droits admin seront activés automatiquement.`;
+        } else if (res.alreadyExisted) {
+          fb.textContent = `✓ ${res.email} a maintenant les droits ${res.role === "admin" ? "Administrateur" : "Collaborateur"}.`;
+        } else if (res.status === "pending") {
+          fb.textContent = `✓ Invitation enregistrée pour ${res.email}. Ses droits s'activeront automatiquement dès la création de son compte.`;
+        } else {
+          fb.textContent = `✓ Administrateur ${res.email} créé et activé avec succès !`;
+        }
+        e.currentTarget.reset();
+        toast("Administrateur ajouté ✓");
+        await loadAdminsTable();
+      } catch (err) {
+        fb.style.color = "var(--red)";
+        fb.textContent = err.message || "Impossible de créer l'administrateur.";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "+ Créer l'administrateur";
+      }
+    });
+
+    await loadAdminsTable();
   }
 
   /* --------------------------------------------------------------------------

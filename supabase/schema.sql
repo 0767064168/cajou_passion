@@ -26,7 +26,7 @@ create table if not exists public.admin_profiles (
 
 alter table public.admin_profiles enable row level security;
 
--- Fonction helper SECURITY DEFINER pour vérifier si l'utilisateur connecté est admin
+-- Fonction helper SECURITY DEFINER pour vérifier si l'utilisateur connecté est admin ou collaborateur
 create or replace function public.is_admin()
 returns boolean
 language sql
@@ -41,6 +41,157 @@ as $$
       and role in ('admin', 'staff')
   );
 $$;
+
+-- Fonction helper SECURITY DEFINER pour vérifier le rôle administrateur principal ('admin')
+create or replace function public.is_super_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.admin_profiles
+    where user_id = auth.uid()
+      and role = 'admin'
+  );
+$$;
+
+-- Invitations admin en attente (promues automatiquement à la création du compte Auth)
+create table if not exists public.pending_admins (
+  email text primary key,
+  full_name text not null default 'Administrateur',
+  role text not null default 'admin' check (role in ('admin', 'staff')),
+  invited_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.pending_admins enable row level security;
+
+-- Trigger automatique : dès qu'un compte invité est créé dans auth.users, il reçoit ses droits admin
+create or replace function public.handle_new_user_pending_admin()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_pending public.pending_admins%rowtype;
+begin
+  select * into v_pending
+  from public.pending_admins
+  where lower(email) = lower(coalesce(new.email, ''))
+  limit 1;
+
+  if found then
+    insert into public.admin_profiles (user_id, email, full_name, role)
+    values (new.id, lower(new.email), v_pending.full_name, v_pending.role)
+    on conflict (user_id) do update
+      set full_name = excluded.full_name,
+          role = excluded.role;
+    delete from public.pending_admins where lower(email) = lower(new.email);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_auth_user_pending_admin on auth.users;
+create trigger trg_auth_user_pending_admin
+after insert on auth.users
+for each row execute function public.handle_new_user_pending_admin();
+
+-- RPC : ajouter/promouvoir un administrateur par email (réservé aux rôles 'admin')
+create or replace function public.add_admin_by_email(
+  p_email text,
+  p_full_name text default 'Administrateur',
+  p_role text default 'admin'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_email text := lower(trim(coalesce(p_email, '')));
+  v_name text := left(coalesce(nullif(trim(p_full_name), ''), 'Administrateur'), 100);
+  v_role text := case when p_role = 'staff' then 'staff' else 'admin' end;
+  v_user_id uuid;
+begin
+  if not public.is_super_admin() then
+    raise exception 'Seul un administrateur principal peut gérer les comptes admin.';
+  end if;
+
+  if v_email = '' or v_email not like '%@%.%' then
+    raise exception 'Adresse email invalide.';
+  end if;
+
+  select id into v_user_id
+  from auth.users
+  where lower(email) = v_email
+  limit 1;
+
+  if v_user_id is not null then
+    insert into public.admin_profiles (user_id, email, full_name, role)
+    values (v_user_id, v_email, v_name, v_role)
+    on conflict (user_id) do update
+      set full_name = excluded.full_name,
+          role = excluded.role;
+    delete from public.pending_admins where lower(email) = v_email;
+    return jsonb_build_object('status', 'active', 'user_id', v_user_id, 'email', v_email, 'full_name', v_name, 'role', v_role);
+  end if;
+
+  insert into public.pending_admins (email, full_name, role, invited_by)
+  values (v_email, v_name, v_role, auth.uid())
+  on conflict (email) do update
+    set full_name = excluded.full_name,
+        role = excluded.role,
+        invited_by = excluded.invited_by;
+
+  return jsonb_build_object('status', 'pending', 'email', v_email, 'full_name', v_name, 'role', v_role);
+end;
+$$;
+
+revoke execute on function public.add_admin_by_email(text, text, text) from public, anon;
+grant execute on function public.add_admin_by_email(text, text, text) to authenticated;
+
+-- RPC : retirer un administrateur (empêche de se supprimer soi-même)
+create or replace function public.delete_admin_profile(p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_super_admin() then
+    raise exception 'Seul un administrateur principal peut retirer un compte.';
+  end if;
+  if p_user_id = auth.uid() then
+    raise exception 'Vous ne pouvez pas retirer votre propre compte administrateur.';
+  end if;
+  delete from public.admin_profiles where user_id = p_user_id;
+end;
+$$;
+
+revoke execute on function public.delete_admin_profile(uuid) from public, anon;
+grant execute on function public.delete_admin_profile(uuid) to authenticated;
+
+create or replace function public.delete_pending_admin(p_email text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_super_admin() then
+    raise exception 'Seul un administrateur principal peut annuler une invitation.';
+  end if;
+  delete from public.pending_admins where lower(email) = lower(trim(coalesce(p_email, '')));
+end;
+$$;
+
+revoke execute on function public.delete_pending_admin(text) from public, anon;
+grant execute on function public.delete_pending_admin(text) to authenticated;
 
 -- Trigger générique updated_at
 create or replace function public.set_updated_at()
@@ -804,11 +955,17 @@ alter table public.coupon_codes enable row level security;
 alter table public.faq_items enable row level security;
 alter table public.customer_reviews enable row level security;
 
--- admin_profiles
+-- admin_profiles & pending_admins
 drop policy if exists "Admin reads own profile" on public.admin_profiles;
 create policy "Admin reads own profile"
   on public.admin_profiles for select
   using (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Admin manages pending admins" on public.pending_admins;
+create policy "Admin manages pending admins"
+  on public.pending_admins for all
+  using (public.is_admin())
+  with check (public.is_super_admin());
 
 -- site_settings
 drop policy if exists "Public reads site settings" on public.site_settings;

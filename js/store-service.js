@@ -10,7 +10,8 @@
   const LOCAL_KEYS = {
     store: "cajou_passion_local_store_v2",
     orders: "cajou_passion_orders_v2",
-    demoSession: "cajou_passion_admin_demo_v2"
+    demoSession: "cajou_passion_admin_demo_v2",
+    localAdmins: "cajou_passion_local_admins_v1"
   };
 
   const deepClone = (v) => JSON.parse(JSON.stringify(v));
@@ -899,7 +900,7 @@
   }
 
   async function requestPasswordReset(email) {
-    if (!client) throw new Error("Supabase n'est pas encore configuré dans js/supabase-config.js");
+    if (!client) throw new Error("Connexion au serveur non disponible en mode Aperçu local.");
     const cleanEmail = String(email || "").trim();
     if (!cleanEmail) throw new Error("Veuillez saisir votre email administrateur.");
     const redirectTo =
@@ -908,6 +909,148 @@
         : undefined;
     const { error } = await client.auth.resetPasswordForEmail(cleanEmail, redirectTo ? { redirectTo } : undefined);
     if (error) throw error;
+  }
+
+  async function changePassword(newPassword) {
+    const pwd = String(newPassword || "");
+    if (pwd.length < 8) {
+      throw new Error("Le nouveau mot de passe doit contenir au moins 8 caractères.");
+    }
+    if (!client) {
+      return { mode: "local", message: "Mot de passe mis à jour en mode local (créez votre compte en ligne pour la synchronisation)." };
+    }
+    const { error } = await client.auth.updateUser({ password: pwd });
+    if (error) throw error;
+    return { mode: "supabase", message: "Votre mot de passe a été modifié avec succès." };
+  }
+
+  function readLocalAdmins() {
+    try {
+      const raw = localStorage.getItem(LOCAL_KEYS.localAdmins);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return [
+      {
+        user_id: "local-owner",
+        email: "apercu@cajoupassion.ci",
+        full_name: "Administrateur principal",
+        role: "admin",
+        created_at: new Date().toISOString()
+      }
+    ];
+  }
+
+  function writeLocalAdmins(list) {
+    try {
+      localStorage.setItem(LOCAL_KEYS.localAdmins, JSON.stringify(list));
+    } catch {}
+  }
+
+  async function listAdmins() {
+    if (!client) {
+      return { active: readLocalAdmins(), pending: [] };
+    }
+    const [activeRes, pendingRes] = await Promise.all([
+      client.from("admin_profiles").select("user_id, email, full_name, role, created_at").order("created_at", { ascending: true }),
+      client.from("pending_admins").select("email, full_name, role, created_at").order("created_at", { ascending: false })
+    ]);
+    if (activeRes.error) throw activeRes.error;
+    return {
+      active: activeRes.data || [],
+      pending: pendingRes.error ? [] : (pendingRes.data || [])
+    };
+  }
+
+  async function createAdminAccount({ email, fullName, role = "admin", password = "" }) {
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const cleanName = String(fullName || "Administrateur").trim() || "Administrateur";
+    const cleanRole = role === "staff" ? "staff" : "admin";
+    const cleanPwd = String(password || "");
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw new Error("Veuillez saisir une adresse email valide.");
+    }
+    if (cleanPwd && cleanPwd.length < 8) {
+      throw new Error("Le mot de passe provisoire doit contenir au moins 8 caractères.");
+    }
+
+    if (!client) {
+      const list = readLocalAdmins();
+      const exists = list.find((a) => a.email.toLowerCase() === cleanEmail);
+      if (exists) {
+        exists.full_name = cleanName;
+        exists.role = cleanRole;
+      } else {
+        list.push({
+          user_id: `local-${Date.now()}`,
+          email: cleanEmail,
+          full_name: cleanName,
+          role: cleanRole,
+          created_at: new Date().toISOString()
+        });
+      }
+      writeLocalAdmins(list);
+      return { status: "active", email: cleanEmail, full_name: cleanName, role: cleanRole, mode: "local" };
+    }
+
+    // 1. Pré-autorise l'email dans pending_admins (ou active directement s'il existe déjà dans auth.users)
+    const { data: preData, error: preErr } = await client.rpc("add_admin_by_email", {
+      p_email: cleanEmail,
+      p_full_name: cleanName,
+      p_role: cleanRole
+    });
+    if (preErr) throw preErr;
+    if (preData?.status === "active") {
+      return { ...preData, alreadyExisted: true };
+    }
+
+    // 2. Si un mot de passe provisoire est fourni, crée le compte via un client temporaire sans déconnecter l'admin actuel
+    if (cleanPwd) {
+      const tempClient = window.supabase.createClient(sbCfg.url, sbCfg.anonKey, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          storageKey: "cajou_temp_signup_ignore"
+        }
+      });
+      const { error: signErr } = await tempClient.auth.signUp({
+        email: cleanEmail,
+        password: cleanPwd,
+        options: { data: { full_name: cleanName } }
+      });
+      if (signErr) {
+        // L'invitation reste enregistrée dans pending_admins
+        throw new Error(`Invitation enregistrée, mais création du compte refusée : ${signErr.message}`);
+      }
+      // Promotion immédiate si la confirmation email n'est pas bloquante
+      const { data: postData } = await client.rpc("add_admin_by_email", {
+        p_email: cleanEmail,
+        p_full_name: cleanName,
+        p_role: cleanRole
+      });
+      if (postData?.status === "active") {
+        return { ...postData, createdNow: true };
+      }
+      return { status: "pending", email: cleanEmail, full_name: cleanName, role: cleanRole, needsEmailConfirm: true };
+    }
+
+    return { status: "pending", email: cleanEmail, full_name: cleanName, role: cleanRole };
+  }
+
+  async function removeAdmin({ userId = "", email = "", isPending = false }) {
+    if (!client) {
+      const list = readLocalAdmins().filter((a) => a.user_id !== userId && a.email !== email);
+      writeLocalAdmins(list);
+      return;
+    }
+    if (isPending) {
+      const { error } = await client.rpc("delete_pending_admin", { p_email: email });
+      if (error) throw error;
+    } else {
+      const { error } = await client.rpc("delete_admin_profile", { p_user_id: userId });
+      if (error) throw error;
+    }
   }
 
   /* --------------------------------------------------------------------------
@@ -1397,6 +1540,10 @@
     getSession,
     signIn,
     requestPasswordReset,
+    changePassword,
+    listAdmins,
+    createAdminAccount,
+    removeAdmin,
     enterLocalDemo,
     signOut,
     saveProduct,
