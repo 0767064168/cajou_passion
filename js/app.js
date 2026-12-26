@@ -1245,6 +1245,9 @@
       return;
     }
 
+    // Vide immédiatement le panier dès que la commande est enregistrée (même si le client ferme la fenêtre)
+    state.cart = {};
+    saveCart();
     state.appliedCoupon = null;
 
     const { wave } = state.data;
