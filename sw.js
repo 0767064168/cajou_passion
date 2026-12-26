@@ -3,7 +3,7 @@
  * Stratégie : réseau prioritaire avec repli cache pour les ressources statiques.
  * Ne met JAMAIS en cache les requêtes Supabase ni les endpoints /api/.
  */
-const CACHE_NAME = "cajou-passion-v20";
+const CACHE_NAME = "cajou-passion-v21";
 const CORE_ASSETS = [
   "/",
   "/index.html",
