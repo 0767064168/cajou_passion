@@ -387,8 +387,9 @@
         ? `<span class="product-badge">${escapeHtml(product.badge)}</span>`
         : "";
 
+    const isCoffret = product.category === "coffrets";
     return `
-      <article class="product-card ${isFeaturedJar ? "featured-jar" : ""} ${productTotalQty > 0 ? "has-items" : ""}" data-product-id="${escapeHtml(product.id)}">
+      <article class="product-card ${isFeaturedJar ? "featured-jar" : ""} ${isCoffret ? "coffret-card" : ""} ${productTotalQty > 0 ? "has-items" : ""}" data-product-id="${escapeHtml(product.id)}">
         <div class="product-media">
           <img src="${escapeHtml(product.image || "assets/images/pochon-torrefie.jpg")}" alt="${escapeHtml(product.name)}" loading="lazy" />
           ${badgeHtml}

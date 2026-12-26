@@ -193,6 +193,50 @@
               localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
             } catch {}
           }
+          // Migration v13 : pochons 500g -> 50g, Cajou Simple -> Cajou Salé, coffrets v2 sans recadrage
+          if (!parsed.v13FormatsMigrated) {
+            const defBrand = window.CAJOU_DEFAULT_CONFIG.brand;
+            if (parsed.brand?.heroLead && /500g|Simple/i.test(parsed.brand.heroLead)) {
+              parsed.brand.heroLead = defBrand.heroLead;
+            }
+            const defaultById = {};
+            (window.CAJOU_DEFAULT_CONFIG.products || []).forEach((dp) => {
+              defaultById[dp.id] = dp;
+            });
+            parsed.products = (parsed.products || []).map((p) => {
+              if (p.id === "sel fin") p.id = "simple";
+              if (p.id === "simple") {
+                const dp = defaultById.simple;
+                return { ...dp, ...p, name: dp.name, shortTag: dp.shortTag, badge: dp.badge, description: dp.description, ingredients: dp.ingredients, variants: deepClone(dp.variants) };
+              }
+              if (p.category === "pochons") {
+                const dp = defaultById[p.id];
+                const newVars = (p.variants || []).map((v) => {
+                  if (v.weight === "500g" || /500g/i.test(v.label || "") || /-500g$/i.test(v.id || "")) {
+                    const match = dp?.variants?.find((dv) => dv.weight === "50g");
+                    return {
+                      ...v,
+                      id: v.id ? v.id.replace(/-500g$/i, "-50g") : `${p.id}-50g`,
+                      label: "Pochon 50g",
+                      weight: "50g",
+                      price: match ? match.price : v.price
+                    };
+                  }
+                  return v;
+                });
+                return { ...p, variants: newVars };
+              }
+              if (p.id === "coffret-5-saveurs" || p.id === "pack-gourmand") {
+                const dp = defaultById[p.id];
+                return { ...p, image: dp.image, description: dp.description, ingredients: dp.ingredients, variants: deepClone(dp.variants) };
+              }
+              return p;
+            });
+            parsed.v13FormatsMigrated = true;
+            try {
+              localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
+            } catch {}
+          }
           return parsed;
         }
       }

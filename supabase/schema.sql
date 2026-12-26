@@ -63,7 +63,7 @@ create table if not exists public.site_settings (
   description text not null default 'Amandes de cajou sélectionnées à la main, torréfiées avec soin en petits lots et sublimées par des épices naturelles.',
   announce_text text not null default 'Torréfaction artisanale en petits lots • Paiement instantané Wave Business • Livraison partout en Côte d''Ivoire',
   hero_title text not null default 'L''amande de cajou croquante, sublimée au naturel.',
-  hero_lead text not null default 'Découvrez nos pochons kraft fraîcheur en 100g et 500g — Piment, Poivre, Curcuma, Torréfié & Simple — ainsi que notre pâte et beurre d''amande préparés artisanalement.',
+  hero_lead text not null default 'Découvrez nos pochons kraft fraîcheur en 50g et 100g — Piment, Poivre, Curcuma, Torréfié & Salé — ainsi que notre pâte et beurre d''amande préparés artisanalement.',
   currency text not null default 'FCFA',
   whatsapp_number text not null default '',
   display_phone text not null default '',
@@ -496,33 +496,52 @@ insert into public.products (id, category, name, short_tag, badge, accent_color,
   ('poivre', 'pochons', 'Cajou au Poivre', 'Poivré', 'Signature', '#3D3129', 2, 'assets/images/pochon-poivre.jpg', 'Une torréfaction dorée rehaussée de poivre noir fraîchement concassé : aromatique, chaleureux et irrésistible à l''apéritif.', 'Amandes de cajou entières, poivre noir concassé, pincée de sel marin.', true, 2),
   ('curcuma', 'pochons', 'Cajou au Curcuma', 'Doré & Épicé', 'Bien-être', '#D9910B', 1, 'assets/images/pochon-curcuma.jpg', 'Un voile solaire de curcuma pur aux notes terreuses et raffinées, parfait pour un encas sain, lumineux et savoureux.', 'Amandes de cajou entières, poudre de curcuma pur, pointe de sel.', true, 3),
   ('torrefie', 'pochons', 'Cajou Torréfié', 'Gourmand', 'Classique', '#A8561A', 0, 'assets/images/pochon-torrefie.jpg', 'Lentement torréfiées au four pour révéler un croquant généreux et de riches arômes de noisette grillée.', 'Amandes de cajou entières torréfiées artisanalement, légère touche de sel.', true, 4),
-  ('simple', 'pochons', 'Cajou Simple', 'Nature', '100% Pur', '#3E7A20', 0, 'assets/images/pochon-simple.jpg', 'Toute la tendresse et la douceur authentique de l''amande de cajou au naturel. Idéal pour cuisiner, grignoter ou pâtisser.', '100% amandes de cajou entières naturelles, sans sel ni conservateur.', true, 5),
+  ('simple', 'pochons', 'Cajou Salé', 'Salé', 'Croquant', '#3E7A20', 0, 'assets/images/pochon-simple.jpg', 'Des amandes de cajou entières finement salées pour un équilibre parfait entre douceur naturelle et croquant savoureux à l''apéritif.', 'Amandes de cajou entières, sel fin naturel, sans conservateur.', true, 5),
   ('pate-amande', 'tartinables', 'Pâte d''Amande de Cajou', 'Pâte artisanale', 'Gourmandise', '#B36A1E', 0, 'assets/images/pate-amande.jpg', 'Texture dense et richement parfumée issue d''amandes torréfiées lentement broyées. Sublime en pâtisserie, smoothies ou à la cuillère.', 'Amandes de cajou torréfiées finement broyées, zéro huile ajoutée.', true, 6),
   ('beurre-amande', 'tartinables', 'Beurre d''Amande de Cajou', 'Beurre onctueux', 'Nouveau', '#E08B1F', 0, 'assets/images/beurre-amande.jpg', 'Un velouté crémeux et fondant obtenu par broyage lent à la meule. Parfait sur du pain chaud, des crêpes, yaourts ou porridges.', '100% amandes de cajou sélectionnées, texture ultra-lisse sans additif.', true, 7),
-  ('coffret-5-saveurs', 'coffrets', 'Box Découverte 5 Saveurs', 'Coffret complet', 'Cadeau idéal', '#D97706', 0, 'assets/images/coffret-5-saveurs.jpg', 'Réunissez nos 5 saveurs signature (Piment, Poivre, Curcuma, Torréfié & Simple) dans un coffret découverte prêt à partager ou offrir.', '5 pochons kraft assortis : Piment, Poivre, Curcuma, Torréfié et Simple.', true, 8),
+  ('coffret-5-saveurs', 'coffrets', 'Box Découverte 5 Saveurs', 'Coffret complet', 'Cadeau idéal', '#D97706', 0, 'assets/images/coffret-5-saveurs.jpg', 'Réunissez nos 5 saveurs signature (Piment, Poivre, Curcuma, Torréfié & Salé) dans un coffret découverte prêt à partager ou offrir.', '5 pochons kraft assortis : Piment, Poivre, Curcuma, Torréfié et Salé.', true, 8),
   ('pack-gourmand', 'coffrets', 'Pack Gourmand Ultime', 'Pochons & Pots', 'Best Value', '#8A3E14', 0, 'assets/images/pack-gourmand.jpg', 'L''expérience complète Cajou Passion : 3 pochons phares (Piment, Torréfié, Curcuma) accompagnés de nos 2 pots artisanaux Pâte & Beurre d''amande.', 'Pochons Piment, Torréfié & Curcuma + 1 pot Pâte d''amande + 1 pot Beurre d''amande.', true, 9)
 on conflict (id) do nothing;
 
 insert into public.product_variants (id, product_id, label, weight, price, in_stock, is_popular, sort_order) values
-  ('piment-100g', 'piment', 'Pochon 100g', '100g', 0, true, false, 1),
-  ('piment-500g', 'piment', 'Pochon 500g', '500g', 0, true, true, 2),
-  ('poivre-100g', 'poivre', 'Pochon 100g', '100g', 0, true, false, 1),
-  ('poivre-500g', 'poivre', 'Pochon 500g', '500g', 0, true, false, 2),
-  ('curcuma-100g', 'curcuma', 'Pochon 100g', '100g', 0, true, false, 1),
-  ('curcuma-500g', 'curcuma', 'Pochon 500g', '500g', 0, true, false, 2),
-  ('torrefie-100g', 'torrefie', 'Pochon 100g', '100g', 0, true, false, 1),
-  ('torrefie-500g', 'torrefie', 'Pochon 500g', '500g', 0, true, true, 2),
-  ('simple-100g', 'simple', 'Pochon 100g', '100g', 0, true, false, 1),
-  ('simple-500g', 'simple', 'Pochon 500g', '500g', 0, true, false, 2),
+  ('piment-50g', 'piment', 'Pochon 50g', '50g', 0, true, false, 1),
+  ('piment-100g', 'piment', 'Pochon 100g', '100g', 0, true, true, 2),
+  ('poivre-50g', 'poivre', 'Pochon 50g', '50g', 0, true, false, 1),
+  ('poivre-100g', 'poivre', 'Pochon 100g', '100g', 0, true, false, 2),
+  ('curcuma-50g', 'curcuma', 'Pochon 50g', '50g', 0, true, false, 1),
+  ('curcuma-100g', 'curcuma', 'Pochon 100g', '100g', 0, true, false, 2),
+  ('torrefie-50g', 'torrefie', 'Pochon 50g', '50g', 0, true, false, 1),
+  ('torrefie-100g', 'torrefie', 'Pochon 100g', '100g', 0, true, true, 2),
+  ('simple-50g', 'simple', 'Pochon 50g', '50g', 0, true, false, 1),
+  ('simple-100g', 'simple', 'Pochon 100g', '100g', 0, true, false, 2),
   ('pate-250g', 'pate-amande', 'Pot 250g', '250g', 0, true, false, 1),
   ('pate-500g', 'pate-amande', 'Pot 500g', '500g', 0, true, true, 2),
   ('beurre-250g', 'beurre-amande', 'Pot 250g', '250g', 0, true, false, 1),
   ('beurre-500g', 'beurre-amande', 'Pot 500g', '500g', 0, true, false, 2),
-  ('coffret-5x100g', 'coffret-5-saveurs', 'Box 5 × 100g', '500g total', 0, true, true, 1),
-  ('coffret-5x500g', 'coffret-5-saveurs', 'Box Familiale 5 × 500g', '2,5kg total', 0, true, false, 2),
-  ('pack-gourmand-duo', 'pack-gourmand', '3 × 100g + 2 × 250g', '800g total', 0, true, true, 1),
-  ('pack-gourmand-xl', 'pack-gourmand', '3 × 500g + 2 × 500g', '2,5kg total', 0, true, false, 2)
+  ('coffret-5x50g', 'coffret-5-saveurs', 'Box 5 × 50g', '250g total', 0, true, false, 1),
+  ('coffret-5x100g', 'coffret-5-saveurs', 'Box 5 × 100g', '500g total', 0, true, true, 2),
+  ('pack-gourmand-50', 'pack-gourmand', '3 × 50g + 2 × 250g', '650g total', 0, true, false, 1),
+  ('pack-gourmand-duo', 'pack-gourmand', '3 × 100g + 2 × 250g', '800g total', 0, true, true, 2)
 on conflict (id) do nothing;
+
+-- Migrations idempotentes v13 (si votre base Supabase existait déjà avec "Simple" et "500g")
+update public.products
+set name = 'Cajou Salé',
+    short_tag = 'Salé',
+    badge = 'Croquant',
+    description = 'Des amandes de cajou entières finement salées pour un équilibre parfait entre douceur naturelle et croquant savoureux à l''apéritif.',
+    ingredients = 'Amandes de cajou entières, sel fin naturel, sans conservateur.'
+where id = 'simple' and (name = 'Cajou Simple' or short_tag = 'Nature');
+
+update public.product_variants
+set label = 'Pochon 50g',
+    weight = '50g'
+where product_id in ('piment', 'poivre', 'curcuma', 'torrefie', 'simple')
+  and (weight = '500g' or label = 'Pochon 500g');
+
+update public.site_settings
+set hero_lead = 'Découvrez nos pochons kraft fraîcheur en 50g et 100g — Piment, Poivre, Curcuma, Torréfié & Salé — ainsi que notre pâte et beurre d''amande préparés artisanalement.'
+where id = 'default' and (hero_lead ilike '%500g%' or hero_lead ilike '%Simple%');
 
 -- Zones de livraison partout en Côte d'Ivoire (tarifs ajustables depuis l'admin)
 insert into public.delivery_zones (id, label, fee, delay, is_active, sort_order) values

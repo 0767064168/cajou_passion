@@ -806,8 +806,8 @@
           isActive: true,
           sortOrder: state.data.products.length + 1,
           variants: [
-            { id: "", label: "Pochon 100g", weight: "100g", price: 0, inStock: true, popular: false },
-            { id: "", label: "Pochon 500g", weight: "500g", price: 0, inStock: true, popular: false }
+            { id: "", label: "Pochon 50g", weight: "50g", price: 0, inStock: true, popular: false },
+            { id: "", label: "Pochon 100g", weight: "100g", price: 0, inStock: true, popular: false }
           ]
         };
 
@@ -1159,7 +1159,7 @@
           </div>
           <div class="field full">
             <label for="prBanner">Message bannière (affiché en haut de la boutique)</label>
-            <input class="input" id="prBanner" value="${esc(p.bannerText || "")}" placeholder="Ex : Profitez de -20% sur nos pochons 500g jusqu'au 31 décembre !" />
+            <input class="input" id="prBanner" value="${esc(p.bannerText || "")}" placeholder="Ex : Profitez de -20% sur nos pochons 100g jusqu'au 31 décembre !" />
           </div>
           <div class="field">
             <label for="prScope">Appliquer à</label>
@@ -1167,7 +1167,7 @@
               <option value="all" ${p.scope === "all" ? "selected" : ""}>Toute la boutique</option>
               <option value="category" ${p.scope === "category" ? "selected" : ""}>Une catégorie</option>
               <option value="product" ${p.scope === "product" ? "selected" : ""}>Un produit précis</option>
-              <option value="variant" ${p.scope === "variant" ? "selected" : ""}>Un format précis (ex : 500g)</option>
+              <option value="variant" ${p.scope === "variant" ? "selected" : ""}>Un format précis (ex : 50g)</option>
             </select>
           </div>
           <div class="field">
