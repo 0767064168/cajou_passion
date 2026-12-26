@@ -122,6 +122,7 @@
   const VIEW_TITLES = {
     dashboard: "Tableau de bord & Statistiques",
     products: "Produits & Formats",
+    coffrets: "Coffrets & Packs Découverte",
     promotions: "Promotions & Périodes",
     coupons: "Codes promo",
     orders: "Commandes clients",
@@ -132,6 +133,8 @@
 
   function setView(view) {
     state.view = view;
+    if (view === "coffrets") state.productCategoryFilter = "coffrets";
+    else if (view === "products" && state.productCategoryFilter === "coffrets") state.productCategoryFilter = "all";
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === view);
     });
@@ -147,6 +150,7 @@
 
     if (state.view === "dashboard") renderDashboard(content);
     else if (state.view === "products") renderProducts(content);
+    else if (state.view === "coffrets") renderProducts(content, { coffretsOnly: true });
     else if (state.view === "promotions") renderPromotions(content);
     else if (state.view === "coupons") renderCoupons(content);
     else if (state.view === "orders") renderOrders(content);
@@ -612,6 +616,7 @@
         <div class="panel-head"><h3>Actions rapides</h3></div>
         <div class="toolbar">
           <button type="button" class="btn btn-primary" id="qaAddProduct">+ Ajouter un produit</button>
+          <button type="button" class="btn btn-outline" id="qaSeeCoffrets">Gérer les coffrets</button>
           <button type="button" class="btn btn-dark" id="qaAddPromo">+ Promotion</button>
           <button type="button" class="btn btn-outline" id="qaAddCoupon">+ Code promo</button>
           <button type="button" class="btn btn-outline" id="qaEditSocial">Réseaux sociaux</button>
@@ -665,6 +670,7 @@
       toast("Tableau de bord actualisé ✓");
     });
     document.getElementById("qaAddProduct")?.addEventListener("click", () => openProductModal(null));
+    document.getElementById("qaSeeCoffrets")?.addEventListener("click", () => setView("coffrets"));
     document.getElementById("qaAddPromo")?.addEventListener("click", () => openPromoModal(null));
     document.getElementById("qaAddCoupon")?.addEventListener("click", () => openCouponModal(null));
     document.getElementById("qaEditSocial")?.addEventListener("click", () => setView("settings"));
@@ -676,9 +682,10 @@
   /* --------------------------------------------------------------------------
    * 2. Produits & Formats (Full CRUD + Upload Image)
    * ------------------------------------------------------------------------ */
-  function renderProducts(el) {
+  function renderProducts(el, opts = {}) {
+    const isCoffretsView = Boolean(opts.coffretsOnly || state.view === "coffrets");
     const q = state.productSearch.toLowerCase().trim();
-    const cat = state.productCategoryFilter;
+    const cat = isCoffretsView ? "coffrets" : state.productCategoryFilter;
 
     const filtered = state.data.products.filter((p) => {
       if (cat !== "all" && p.category !== cat) return false;
@@ -686,24 +693,51 @@
       return true;
     });
 
+    const catLabel = (c) => {
+      if (c === "pochons") return "Pochons";
+      if (c === "tartinables") return "Pâte & Beurre";
+      if (c === "coffrets") return "Coffrets & Packs";
+      return "Autres";
+    };
+
+    const supabaseMissingCoffrets =
+      state.data.source === "supabase" &&
+      isCoffretsView &&
+      !state.data.products.some((p) => p.category === "coffrets");
+
     el.innerHTML = `
+      ${
+        supabaseMissingCoffrets
+          ? `<div class="notice-box warn" style="margin-bottom:1.1rem;">
+               <strong>Coffrets non encore créés dans Supabase :</strong> ré-exécutez <code>supabase/schema.sql</code> dans <strong>Supabase → SQL Editor</strong> pour importer automatiquement la <em>Box Découverte 5 Saveurs</em> et le <em>Pack Gourmand Ultime</em> — ou cliquez sur <strong>+ Nouveau coffret</strong> ci-dessous pour en créer un directement.
+             </div>`
+          : ""
+      }
       <div class="panel">
         <div class="panel-head">
-          <h3>Catalogue complet (${filtered.length})</h3>
+          <h3>${isCoffretsView ? `Coffrets &amp; Packs (${filtered.length})` : `Catalogue complet (${filtered.length})`}</h3>
           <div class="toolbar">
-            <input type="search" class="input" id="prodSearchInput" placeholder="Rechercher un produit..." value="${esc(state.productSearch)}" style="width:220px;" />
-            <select class="select" id="prodCatSelect" style="width:auto;">
-              <option value="all" ${cat === "all" ? "selected" : ""}>Toutes catégories</option>
-              <option value="pochons" ${cat === "pochons" ? "selected" : ""}>Pochons</option>
-              <option value="tartinables" ${cat === "tartinables" ? "selected" : ""}>Pâte &amp; Beurre</option>
-              <option value="coffrets" ${cat === "coffrets" ? "selected" : ""}>Coffrets &amp; Packs</option>
-              <option value="autres" ${cat === "autres" ? "selected" : ""}>Autres</option>
-            </select>
-            <button type="button" class="btn btn-primary" id="newProductBtn">+ Nouveau produit</button>
+            <input type="search" class="input" id="prodSearchInput" placeholder="${isCoffretsView ? "Rechercher un coffret..." : "Rechercher un produit..."}" value="${esc(state.productSearch)}" style="width:220px;" />
+            ${
+              isCoffretsView
+                ? ""
+                : `<select class="select" id="prodCatSelect" style="width:auto;">
+                     <option value="all" ${cat === "all" ? "selected" : ""}>Toutes catégories</option>
+                     <option value="pochons" ${cat === "pochons" ? "selected" : ""}>Pochons</option>
+                     <option value="tartinables" ${cat === "tartinables" ? "selected" : ""}>Pâte &amp; Beurre</option>
+                     <option value="coffrets" ${cat === "coffrets" ? "selected" : ""}>Coffrets &amp; Packs</option>
+                     <option value="autres" ${cat === "autres" ? "selected" : ""}>Autres</option>
+                   </select>`
+            }
+            <button type="button" class="btn btn-primary" id="newProductBtn">${isCoffretsView ? "+ Nouveau coffret" : "+ Nouveau produit"}</button>
           </div>
         </div>
 
-        <div class="admin-products-grid">
+        ${
+          filtered.length === 0
+            ? `<p style="color:var(--ink-muted);margin:0.5rem 0 0;">Aucun ${isCoffretsView ? "coffret" : "produit"} trouvé.</p>`
+            : `<div class="admin-products-grid">`
+        }
           ${filtered
             .map((p) => {
               const variants = (p.variants || [])
@@ -735,12 +769,12 @@
               return `
                 <article class="ap-card ${p.isActive ? "" : "is-hidden"}">
                   <div class="ap-top">
-                    <img src="${esc(p.image || "assets/images/pochon-torrefie.jpg")}" alt="${esc(p.name)}" class="ap-img" />
+                    <img src="${esc(p.image || "assets/images/pochon-torrefie.jpg")}" alt="${esc(p.name)}" class="ap-img ${p.category === "coffrets" ? "is-coffret" : ""}" />
                     <div class="ap-info">
                       <h4 class="ap-title">${esc(p.name)}</h4>
                       <div class="ap-meta">
                         <span class="badge ${p.isActive ? "active" : "inactive"}">${p.isActive ? "Visible" : "Masqué"}</span>
-                        <span>${esc(p.category)}</span>
+                        <span>${esc(catLabel(p.category))}</span>
                         ${p.badge ? `<span>• ${esc(p.badge)}</span>` : ""}
                       </div>
                     </div>
@@ -753,19 +787,21 @@
                 </article>`;
             })
             .join("")}
-        </div>
+        ${filtered.length === 0 ? "" : "</div>"}
       </div>
     `;
 
     document.getElementById("prodSearchInput")?.addEventListener("input", (e) => {
       state.productSearch = e.target.value;
-      renderProducts(el);
+      renderProducts(el, opts);
     });
     document.getElementById("prodCatSelect")?.addEventListener("change", (e) => {
       state.productCategoryFilter = e.target.value;
-      renderProducts(el);
+      renderProducts(el, opts);
     });
-    document.getElementById("newProductBtn")?.addEventListener("click", () => openProductModal(null));
+    document.getElementById("newProductBtn")?.addEventListener("click", () =>
+      openProductModal(null, isCoffretsView ? "coffrets" : "pochons")
+    );
     el.querySelectorAll("[data-edit-prod]").forEach((btn) =>
       btn.addEventListener("click", () => {
         const prod = state.data.products.find((x) => x.id === btn.dataset.editProd);
@@ -788,32 +824,38 @@
     );
   }
 
-  function openProductModal(product) {
+  function openProductModal(product, defaultCategory = "pochons") {
     const isNew = !product;
+    const isDefCoffret = defaultCategory === "coffrets";
     const p = product
       ? JSON.parse(JSON.stringify(product))
       : {
           id: "",
-          category: "pochons",
+          category: defaultCategory,
           name: "",
-          shortTag: "",
-          badge: "",
-          accentColor: "#E55B0D",
+          shortTag: isDefCoffret ? "Coffret complet" : "",
+          badge: isDefCoffret ? "Cadeau idéal" : "",
+          accentColor: isDefCoffret ? "#D97706" : "#E55B0D",
           intensity: 0,
-          image: "assets/images/pochon-torrefie.jpg",
+          image: isDefCoffret ? "assets/images/coffret-5-saveurs.jpg?v=2" : "assets/images/pochon-torrefie.jpg",
           description: "",
           ingredients: "",
           isActive: true,
           sortOrder: state.data.products.length + 1,
-          variants: [
-            { id: "", label: "Pochon 50g", weight: "50g", price: 0, inStock: true, popular: false },
-            { id: "", label: "Pochon 100g", weight: "100g", price: 0, inStock: true, popular: false }
-          ]
+          variants: isDefCoffret
+            ? [
+                { id: "", label: "Box 5 × 50g", weight: "250g total", price: 0, inStock: true, popular: false },
+                { id: "", label: "Box 5 × 100g", weight: "500g total", price: 0, inStock: true, popular: true }
+              ]
+            : [
+                { id: "", label: "Pochon 50g", weight: "50g", price: 0, inStock: true, popular: false },
+                { id: "", label: "Pochon 100g", weight: "100g", price: 0, inStock: true, popular: false }
+              ]
         };
 
     const drawModal = () => {
       openEditorModal(
-        isNew ? "Ajouter un produit" : `Modifier — ${p.name}`,
+        isNew ? (isDefCoffret ? "Ajouter un coffret" : "Ajouter un produit") : `Modifier — ${p.name}`,
         `
         <form id="productEditorForm">
           <div class="form-grid">

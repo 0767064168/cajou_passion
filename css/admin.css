@@ -180,6 +180,7 @@ button { cursor: pointer; border: none; background: none; }
 .ap-card.is-hidden { opacity: 0.62; }
 .ap-top { display: flex; gap: 0.9rem; padding: 1rem; border-bottom: 1px solid var(--border); }
 .ap-img { width: 76px; height: 76px; border-radius: 12px; object-fit: cover; background: #F6F0E6; flex-shrink: 0; }
+.ap-img.is-coffret { object-fit: contain; background: #F0E8DC; border: 1px solid var(--border); }
 .ap-info { flex: 1; min-width: 0; }
 .ap-title { font-family: var(--font-display); font-size: 1.12rem; margin: 0; }
 .ap-meta { font-size: 0.76rem; color: var(--ink-muted); margin-top: 2px; display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }

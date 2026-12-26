@@ -250,6 +250,19 @@
               localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
             } catch {}
           }
+          // Sécurité v18 : garantit que les 2 coffrets par défaut existent si non supprimés manuellement
+          if (!parsed.v18CoffretsChecked) {
+            const defPacks = (window.CAJOU_DEFAULT_CONFIG.products || []).filter((p) => p.category === "coffrets");
+            defPacks.forEach((pack) => {
+              if (!parsed.products.some((existing) => existing.id === pack.id || existing.category === "coffrets" && existing.name === pack.name)) {
+                parsed.products.push(deepClone(pack));
+              }
+            });
+            parsed.v18CoffretsChecked = true;
+            try {
+              localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
+            } catch {}
+          }
           return parsed;
         }
       }
