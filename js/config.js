@@ -20,7 +20,7 @@ window.CAJOU_DEFAULT_CONFIG = {
       "Torréfaction artisanale en petits lots • Paiement instantané Wave Business • Livraison partout en Côte d'Ivoire",
     heroTitle: "L'amande de cajou <em>croquante</em>, sublimée au naturel.",
     heroLead:
-      "Découvrez nos pochons kraft fraîcheur en <strong>100g</strong> et <strong>500g</strong> — Piment, Poivre, Curcuma, Torréfié &amp; Simple — ainsi que notre pâte et beurre d'amande préparés artisanalement.",
+      "Découvrez nos pochons kraft fraîcheur en <strong>100g</strong> et <strong>50g</strong> — Piment, Poivre, Curcuma, Torréfié &amp; Sel — ainsi que notre pâte et beurre d'amande préparés artisanalement.",
     currency: "FCFA",
     whatsappNumber: "", // À configurer depuis admin.html dès que prêt
     displayPhone: "",
@@ -94,7 +94,7 @@ window.CAJOU_DEFAULT_CONFIG = {
       sortOrder: 1,
       variants: [
         { id: "piment-100g", label: "Pochon 100g", weight: "100g", price: 1500, inStock: true, popular: false, sortOrder: 1 },
-        { id: "piment-500g", label: "Pochon 500g", weight: "500g", price: 6500, inStock: true, popular: true, sortOrder: 2 }
+        { id: "piment-50g", label: "Pochon 50g", weight: "50g", price: 6500, inStock: true, popular: true, sortOrder: 2 }
       ]
     },
     {
@@ -113,7 +113,7 @@ window.CAJOU_DEFAULT_CONFIG = {
       sortOrder: 2,
       variants: [
         { id: "poivre-100g", label: "Pochon 100g", weight: "100g", price: 1500, inStock: true, popular: false, sortOrder: 1 },
-        { id: "poivre-500g", label: "Pochon 500g", weight: "500g", price: 6500, inStock: true, popular: false, sortOrder: 2 }
+        { id: "poivre-50g", label: "Pochon 50g", weight: "50g", price: 6500, inStock: true, popular: false, sortOrder: 2 }
       ]
     },
     {
@@ -132,7 +132,7 @@ window.CAJOU_DEFAULT_CONFIG = {
       sortOrder: 3,
       variants: [
         { id: "curcuma-100g", label: "Pochon 100g", weight: "100g", price: 1500, inStock: true, popular: false, sortOrder: 1 },
-        { id: "curcuma-500g", label: "Pochon 500g", weight: "500g", price: 6500, inStock: true, popular: false, sortOrder: 2 }
+        { id: "curcuma-50g", label: "Pochon 50g", weight: "50g", price: 6500, inStock: true, popular: false, sortOrder: 2 }
       ]
     },
     {
@@ -151,13 +151,13 @@ window.CAJOU_DEFAULT_CONFIG = {
       sortOrder: 4,
       variants: [
         { id: "torrefie-100g", label: "Pochon 100g", weight: "100g", price: 1300, inStock: true, popular: false, sortOrder: 1 },
-        { id: "torrefie-500g", label: "Pochon 500g", weight: "500g", price: 6000, inStock: true, popular: true, sortOrder: 2 }
+        { id: "torrefie-50g", label: "Pochon 50g", weight: "50g", price: 6000, inStock: true, popular: true, sortOrder: 2 }
       ]
     },
     {
-      id: "simple",
+      id: "sel fin",
       category: "pochons",
-      name: "Cajou Simple",
+      name: "Cajou salé",
       shortTag: "Nature",
       badge: "100% Pur",
       accentColor: "#3E7A20",
@@ -170,7 +170,7 @@ window.CAJOU_DEFAULT_CONFIG = {
       sortOrder: 5,
       variants: [
         { id: "simple-100g", label: "Pochon 100g", weight: "100g", price: 1200, inStock: true, popular: false, sortOrder: 1 },
-        { id: "simple-500g", label: "Pochon 500g", weight: "500g", price: 5500, inStock: true, popular: false, sortOrder: 2 }
+        { id: "simple-50g", label: "Pochon 50g", weight: "50g", price: 5500, inStock: true, popular: false, sortOrder: 2 }
       ]
     },
     {
@@ -209,6 +209,44 @@ window.CAJOU_DEFAULT_CONFIG = {
       variants: [
         { id: "beurre-250g", label: "Pot 250g", weight: "250g", price: 4000, inStock: true, popular: false, sortOrder: 1 },
         { id: "beurre-500g", label: "Pot 500g", weight: "500g", price: 7500, inStock: true, popular: false, sortOrder: 2 }
+      ]
+    },
+    {
+      id: "coffret-5-saveurs",
+      category: "coffrets",
+      name: "Box Découverte 5 Saveurs",
+      shortTag: "Coffret complet",
+      badge: "Cadeau idéal",
+      accentColor: "#D97706",
+      intensity: 0,
+      image: "assets/images/coffret-5-saveurs.jpg?v=1",
+      description:
+        "Réunissez nos 5 saveurs signature (Piment, Poivre, Curcuma, Torréfié & Simple) dans un coffret découverte prêt à partager ou offrir.",
+      ingredients: "5 pochons kraft assortis : Piment, Poivre, Curcuma, Torréfié et Simple.",
+      isActive: true,
+      sortOrder: 8,
+      variants: [
+        { id: "coffret-5x100g", label: "Box 5 × 100g", weight: "500g total", price: 6500, inStock: true, popular: true, sortOrder: 1 },
+        { id: "coffret-5x500g", label: "Box Familiale 5 × 500g", weight: "2,5kg total", price: 29000, inStock: true, popular: false, sortOrder: 2 }
+      ]
+    },
+    {
+      id: "pack-gourmand",
+      category: "coffrets",
+      name: "Pack Gourmand Ultime",
+      shortTag: "Pochons & Pots",
+      badge: "Best Value",
+      accentColor: "#8A3E14",
+      intensity: 0,
+      image: "assets/images/pack-gourmand.jpg?v=1",
+      description:
+        "L'expérience complète Cajou Passion : 3 pochons phares (Piment, Torréfié, Curcuma) accompagnés de nos 2 pots artisanaux Pâte & Beurre d'amande.",
+      ingredients: "Pochons Piment, Torréfié & Curcuma + 1 pot Pâte d'amande + 1 pot Beurre d'amande.",
+      isActive: true,
+      sortOrder: 9,
+      variants: [
+        { id: "pack-gourmand-duo", label: "3 × 100g + 2 × 250g", weight: "800g total", price: 11000, inStock: true, popular: true, sortOrder: 1 },
+        { id: "pack-gourmand-xl", label: "3 × 500g + 2 × 500g", weight: "2,5kg total", price: 30000, inStock: true, popular: false, sortOrder: 2 }
       ]
     }
   ],

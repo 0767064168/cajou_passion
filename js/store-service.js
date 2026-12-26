@@ -178,6 +178,21 @@
           if (parsed.wave.qrCodeUrl === undefined || parsed.wave.qrCodeUrl === null) {
             parsed.wave.qrCodeUrl = window.CAJOU_DEFAULT_CONFIG.wave.qrCodeUrl || "";
           }
+          // Ajoute une seule fois les 2 coffrets découverte aux aperçus locaux existants
+          if (!parsed.packsSeeded) {
+            const defaultPacks = (window.CAJOU_DEFAULT_CONFIG.products || []).filter(
+              (p) => p.category === "coffrets"
+            );
+            defaultPacks.forEach((pack) => {
+              if (!parsed.products.some((existing) => existing.id === pack.id)) {
+                parsed.products.push(deepClone(pack));
+              }
+            });
+            parsed.packsSeeded = true;
+            try {
+              localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
+            } catch {}
+          }
           return parsed;
         }
       }
@@ -371,6 +386,7 @@
           weight: v.weight || "",
           price: Number(v.price) || 0,
           inStock: v.in_stock !== false,
+          stockQty: v.stock_qty === null || v.stock_qty === undefined ? null : Math.max(0, Number(v.stock_qty)),
           popular: Boolean(v.is_popular),
           sortOrder: Number(v.sort_order) || 0
         });
@@ -537,6 +553,34 @@
     }
   }
 
+  async function trackOrder(orderRef) {
+    const cleanRef = String(orderRef || "").trim().toUpperCase();
+    if (!cleanRef) return null;
+    if (client) {
+      const { data, error } = await client.rpc("track_order", { p_ref: cleanRef });
+      if (error) throw error;
+      return data || null;
+    }
+    const orders = readLocalOrders();
+    const found = orders.find((o) => String(o.ref || "").toUpperCase() === cleanRef);
+    if (!found) return null;
+    return {
+      ref: found.ref,
+      createdAt: found.createdAt,
+      orderStatus: found.orderStatus || "nouvelle",
+      paymentStatus: found.paymentStatus || "en_attente",
+      zoneLabel: found.zone?.label || "Côte d'Ivoire",
+      items: found.items || [],
+      subtotal: Number(found.subtotal) || 0,
+      discountTotal: Number(found.discountTotal) || 0,
+      couponCode: found.couponCode || "",
+      couponDiscount: Number(found.couponDiscount) || 0,
+      deliveryFee: Number(found.deliveryFee) || 0,
+      total: Number(found.total) || 0,
+      waveTxRef: found.waveTxRef || ""
+    };
+  }
+
   /* --------------------------------------------------------------------------
    * Auth Admin (Supabase Auth ou Mode Aperçu local)
    * ------------------------------------------------------------------------ */
@@ -591,15 +635,20 @@
     const normalized = {
       ...product,
       id: cleanId,
-      variants: (product.variants || []).map((v, idx) => ({
-        id: v.id ? slugify(v.id) : `${cleanId}-${slugify(v.weight || v.label || idx)}`,
-        label: v.label || `Format ${v.weight || idx + 1}`,
-        weight: v.weight || "",
-        price: Math.max(0, Math.round(Number(v.price) || 0)),
-        inStock: v.inStock !== false,
-        popular: Boolean(v.popular),
-        sortOrder: idx + 1
-      }))
+      variants: (product.variants || []).map((v, idx) => {
+        const hasStockQty = v.stockQty !== "" && v.stockQty !== null && v.stockQty !== undefined && !isNaN(Number(v.stockQty));
+        const stockQty = hasStockQty ? Math.max(0, Math.round(Number(v.stockQty))) : null;
+        return {
+          id: v.id ? slugify(v.id) : `${cleanId}-${slugify(v.weight || v.label || idx)}`,
+          label: v.label || `Format ${v.weight || idx + 1}`,
+          weight: v.weight || "",
+          price: Math.max(0, Math.round(Number(v.price) || 0)),
+          inStock: stockQty === 0 ? false : v.inStock !== false,
+          stockQty,
+          popular: Boolean(v.popular),
+          sortOrder: idx + 1
+        };
+      })
     };
 
     if (client) {
@@ -639,6 +688,7 @@
             weight: v.weight,
             price: v.price,
             in_stock: v.inStock,
+            stock_qty: v.stockQty,
             is_popular: v.popular,
             sort_order: v.sortOrder
           }))
@@ -968,6 +1018,7 @@
     listOrders,
     updateOrderStatus,
     updateOrderWaveRef,
+    trackOrder,
     getSession,
     signIn,
     enterLocalDemo,

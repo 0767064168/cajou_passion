@@ -153,8 +153,21 @@
     if (!found) return;
     if (!found.variant.inStock && nextQty > 0) return;
 
+    const maxStock =
+      found.variant.stockQty === null || found.variant.stockQty === undefined
+        ? 99
+        : Math.max(0, Number(found.variant.stockQty));
     const prevQty = state.cart[variantId] || 0;
-    const safeQty = Math.max(0, Math.min(99, Number(nextQty) || 0));
+    const requested = Math.max(0, Math.min(99, Number(nextQty) || 0));
+    const safeQty = requested > maxStock ? maxStock : requested;
+
+    if (requested > maxStock && !silent) {
+      showToast(
+        maxStock === 0
+          ? `${found.product.name} (${found.variant.weight}) est en rupture de stock`
+          : `Stock limité : ${maxStock} unité${maxStock > 1 ? "s" : ""} disponible${maxStock > 1 ? "s" : ""}`
+      );
+    }
 
     if (safeQty === 0) delete state.cart[variantId];
     else state.cart[variantId] = safeQty;
@@ -317,12 +330,19 @@
         const pricing = getVariantPricing(product, variant);
         const hasPromo = pricing.savings > 0;
         const isPricePending = pricing.originalPrice === 0;
+        const hasStockLimit = variant.stockQty !== null && variant.stockQty !== undefined;
+        const maxQty = hasStockLimit ? Math.max(0, Number(variant.stockQty)) : 99;
+        const isOut = !variant.inStock || (hasStockLimit && maxQty === 0);
+        const isLowStock = !isOut && hasStockLimit && maxQty <= 5;
         const activeCls = qty > 0 ? "active" : "";
-        const oosCls = variant.inStock ? "" : "out-of-stock";
+        const oosCls = isOut ? "out-of-stock" : "";
         const popularChip =
-          variant.popular && variant.inStock && !hasPromo
+          variant.popular && !isOut && !hasPromo
             ? `<span class="variant-chip">Populaire</span>`
             : "";
+        const lowStockChip = isLowStock
+          ? `<span class="stock-low-chip">Plus que ${maxQty} !</span>`
+          : "";
 
         const priceHtml = isPricePending
           ? `<span class="variant-price" style="color:var(--ink-muted);font-size:0.84rem;">Prix à venir</span>`
@@ -334,12 +354,12 @@
                </div>`
             : `<span class="variant-price tabular">${formatPrice(pricing.finalPrice)}</span>`;
 
-        const controlsHtml = variant.inStock
+        const controlsHtml = !isOut
           ? `
             <div class="qty-stepper" aria-label="Quantité pour ${escapeHtml(product.name)} ${escapeHtml(variant.weight)}">
               <button type="button" class="qty-btn minus" data-action="dec" data-variant="${escapeHtml(variant.id)}" aria-label="Retirer 1 ${escapeHtml(variant.label)}" ${qty === 0 ? "disabled" : ""}>−</button>
               <span class="qty-value tabular" aria-live="polite">${qty}</span>
-              <button type="button" class="qty-btn plus" data-action="inc" data-variant="${escapeHtml(variant.id)}" aria-label="Ajouter 1 ${escapeHtml(variant.label)}">+</button>
+              <button type="button" class="qty-btn plus" data-action="inc" data-variant="${escapeHtml(variant.id)}" aria-label="Ajouter 1 ${escapeHtml(variant.label)}" ${hasStockLimit && qty >= maxQty ? "disabled" : ""}>+</button>
             </div>
           `
           : `<span class="oos-label">Rupture</span>`;
@@ -350,6 +370,7 @@
               <span class="variant-name-line">
                 ${escapeHtml(variant.label)}
                 ${popularChip}
+                ${lowStockChip}
               </span>
               ${priceHtml}
               ${qty > 0 && !isPricePending ? `<span class="variant-subtotal tabular">Sous-total : ${formatPrice(pricing.finalPrice * qty)}</span>` : ""}
@@ -399,7 +420,10 @@
 
     const pochons = state.data.products.filter((p) => p.category === "pochons");
     const tartinables = state.data.products.filter((p) => p.category === "tartinables");
-    const others = state.data.products.filter((p) => p.category !== "pochons" && p.category !== "tartinables");
+    const coffrets = state.data.products.filter((p) => p.category === "coffrets");
+    const others = state.data.products.filter(
+      (p) => p.category !== "pochons" && p.category !== "tartinables" && p.category !== "coffrets"
+    );
 
     let html = "";
     if ((state.filter === "all" || state.filter === "pochons") && pochons.length > 0) {
@@ -422,6 +446,18 @@
         </div>
         <div class="product-grid two-col">
           ${tartinables.map((p) => renderProductCard(p, true)).join("")}
+        </div>
+      `;
+    }
+
+    if ((state.filter === "all" || state.filter === "coffrets") && coffrets.length > 0) {
+      html += `
+        <div class="catalog-group-label catalog-group-coffrets" id="coffrets">
+          <h3>Coffrets &amp; Packs Découverte</h3>
+          <span>Idéal à offrir ou partager</span>
+        </div>
+        <div class="product-grid two-col">
+          ${coffrets.map((p) => renderProductCard(p, true)).join("")}
         </div>
       `;
     }
@@ -1451,6 +1487,21 @@
     document.getElementById("globalOverlay")?.addEventListener("click", closeCartDrawer);
     document.getElementById("openCheckoutFromBanner")?.addEventListener("click", openCheckoutModal);
 
+    // Order tracking triggers
+    const openTracker = (prefillRef = "") => {
+      document.getElementById("mobileNav")?.classList.remove("open");
+      document.getElementById("globalOverlay")?.classList.remove("open");
+      document.body.classList.remove("modal-open");
+      const input = document.getElementById("trackRefInput");
+      if (input && prefillRef) input.value = prefillRef;
+      openModal("trackOrderModal");
+      setTimeout(() => input?.focus(), 140);
+    };
+    document.getElementById("openTrackOrderBtn")?.addEventListener("click", () => openTracker(""));
+    document.getElementById("footerTrackOrderBtn")?.addEventListener("click", () => openTracker(""));
+    document.getElementById("mobileTrackOrderBtn")?.addEventListener("click", () => openTracker(""));
+    document.getElementById("trackOrderForm")?.addEventListener("submit", handleTrackOrderSubmit);
+
     document.getElementById("mobileMenuBtn")?.addEventListener("click", () => {
       document.getElementById("globalOverlay")?.classList.add("open");
       document.getElementById("mobileNav")?.classList.add("open");
@@ -1467,6 +1518,7 @@
       if (e.key === "Escape") {
         closeCartDrawer();
         closeModal("checkoutModal");
+        closeModal("trackOrderModal");
       }
     });
 
@@ -1504,6 +1556,123 @@
       { passive: true }
     );
     onScrollFrame();
+  }
+
+  /* --------------------------------------------------------------------------
+   * Suivi de commande client (Référence CP-2026-XXXX)
+   * ------------------------------------------------------------------------ */
+  const TRACK_STEPS = [
+    { key: "nouvelle", label: "Reçue" },
+    { key: "confirmee", label: "Confirmée" },
+    { key: "en_preparation", label: "Préparation" },
+    { key: "expediee", label: "Expédiée" },
+    { key: "livree", label: "Livrée" }
+  ];
+
+  async function handleTrackOrderSubmit(e) {
+    e.preventDefault();
+    const input = document.getElementById("trackRefInput");
+    const area = document.getElementById("trackResultArea");
+    const btn = document.getElementById("trackSubmitBtn");
+    const ref = (input?.value || "").trim().toUpperCase();
+    if (!area) return;
+
+    if (!ref) {
+      area.innerHTML = `<div class="track-alert err">Veuillez saisir votre numéro de référence (ex : CP-2026-1234).</div>`;
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Recherche...";
+    }
+    area.innerHTML = `<p class="track-hint">Recherche de la commande <strong>${escapeHtml(ref)}</strong>...</p>`;
+
+    try {
+      const order = await Store.trackOrder(ref);
+      if (!order) {
+        area.innerHTML = `
+          <div class="track-alert err">
+            Aucune commande trouvée pour <strong>${escapeHtml(ref)}</strong>.<br/>
+            <small>Vérifiez la référence sur votre reçu ou votre message WhatsApp.</small>
+          </div>`;
+        return;
+      }
+
+      const isCancelled = order.orderStatus === "annulee";
+      const currentIdx = TRACK_STEPS.findIndex((s) => s.key === order.orderStatus);
+      const payLabel =
+        order.paymentStatus === "paye"
+          ? "Paiement Wave confirmé ✓"
+          : order.paymentStatus === "echoue"
+            ? "Paiement échoué"
+            : order.waveTxRef
+              ? `Réf. Wave transmise (${order.waveTxRef})`
+              : "Paiement Wave en attente";
+
+      const payCls =
+        order.paymentStatus === "paye"
+          ? "paid"
+          : order.paymentStatus === "echoue"
+            ? "fail"
+            : "pending";
+
+      const stepsHtml = isCancelled
+        ? `<div class="track-alert err">Cette commande a été annulée. Contactez-nous si vous avez besoin d'aide.</div>`
+        : `<div class="track-stepper" aria-label="Avancement de la commande">
+             ${TRACK_STEPS.map((st, idx) => {
+               const done = currentIdx >= 0 && idx < currentIdx;
+               const active = idx === currentIdx;
+               return `
+                 <div class="track-step ${done ? "done" : ""} ${active ? "active" : ""}">
+                   <span class="track-step-dot">${done ? "✓" : idx + 1}</span>
+                   <span class="track-step-lbl">${escapeHtml(st.label)}</span>
+                 </div>`;
+             }).join("")}
+           </div>`;
+
+      const itemsHtml = (order.items || [])
+        .map(
+          (it) => `
+          <div class="checkout-recap-row">
+            <span>${it.qty}× ${escapeHtml(it.name)} (${escapeHtml(it.variant || it.weight || "")})</span>
+            <strong class="tabular">${formatPrice(it.lineTotal)}</strong>
+          </div>`
+        )
+        .join("");
+
+      area.innerHTML = `
+        <div class="track-card">
+          <div class="track-card-head">
+            <div>
+              <span class="track-ref tabular">${escapeHtml(order.ref)}</span>
+              <div class="track-date">${escapeHtml(formatDateShort(order.createdAt))} • ${escapeHtml((order.zoneLabel || "Côte d'Ivoire").split("—")[0].trim())}</div>
+            </div>
+            <span class="track-pay-pill ${payCls}">${escapeHtml(payLabel)}</span>
+          </div>
+
+          ${stepsHtml}
+
+          <div class="checkout-recap-list" style="margin-top:1rem;padding-top:0.85rem;border-top:1px dashed var(--border-strong);">
+            ${itemsHtml}
+            <div class="checkout-recap-row">
+              <span>Livraison</span>
+              <strong class="tabular">${Number(order.deliveryFee) === 0 ? "Gratuit" : formatPrice(order.deliveryFee)}</strong>
+            </div>
+            <div class="summary-row total" style="margin:0.45rem 0 0;">
+              <span>Total</span>
+              <span class="tabular">${formatPrice(order.total)}</span>
+            </div>
+          </div>
+        </div>`;
+    } catch {
+      area.innerHTML = `<div class="track-alert err">Impossible de consulter le suivi pour le moment. Réessayez dans un instant.</div>`;
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Rechercher";
+      }
+    }
   }
 
   function initReveal() {

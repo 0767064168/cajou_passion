@@ -126,11 +126,15 @@ create table if not exists public.product_variants (
   weight text not null default '',
   price integer not null default 0 check (price >= 0),
   in_stock boolean not null default true,
+  stock_qty integer check (stock_qty is null or stock_qty >= 0),
   is_popular boolean not null default false,
   sort_order integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Migration idempotente si la table existe déjà
+alter table public.product_variants add column if not exists stock_qty integer;
 
 create index if not exists idx_variants_product on public.product_variants(product_id);
 
@@ -282,6 +286,43 @@ begin
   where order_ref = trim(p_ref)
     and payment_status = 'en_attente'
     and coalesce(wave_tx_ref, '') = '';
+end;
+$$;
+
+-- Suivi public sécurisé d'une commande par sa référence (sans exposer l'adresse ni le téléphone)
+create or replace function public.track_order(p_ref text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.orders%rowtype;
+begin
+  select * into v_row
+  from public.orders
+  where upper(order_ref) = upper(trim(coalesce(p_ref, '')))
+  limit 1;
+
+  if not found then
+    return null;
+  end if;
+
+  return jsonb_build_object(
+    'ref', v_row.order_ref,
+    'createdAt', v_row.created_at,
+    'orderStatus', v_row.order_status,
+    'paymentStatus', v_row.payment_status,
+    'zoneLabel', v_row.zone_label,
+    'items', v_row.items,
+    'subtotal', v_row.subtotal,
+    'discountTotal', v_row.discount_total,
+    'couponCode', v_row.coupon_code,
+    'couponDiscount', v_row.coupon_discount,
+    'deliveryFee', v_row.delivery_fee,
+    'total', v_row.total,
+    'waveTxRef', v_row.wave_tx_ref
+  );
 end;
 $$;
 
@@ -457,7 +498,9 @@ insert into public.products (id, category, name, short_tag, badge, accent_color,
   ('torrefie', 'pochons', 'Cajou Torréfié', 'Gourmand', 'Classique', '#A8561A', 0, 'assets/images/pochon-torrefie.jpg', 'Lentement torréfiées au four pour révéler un croquant généreux et de riches arômes de noisette grillée.', 'Amandes de cajou entières torréfiées artisanalement, légère touche de sel.', true, 4),
   ('simple', 'pochons', 'Cajou Simple', 'Nature', '100% Pur', '#3E7A20', 0, 'assets/images/pochon-simple.jpg', 'Toute la tendresse et la douceur authentique de l''amande de cajou au naturel. Idéal pour cuisiner, grignoter ou pâtisser.', '100% amandes de cajou entières naturelles, sans sel ni conservateur.', true, 5),
   ('pate-amande', 'tartinables', 'Pâte d''Amande de Cajou', 'Pâte artisanale', 'Gourmandise', '#B36A1E', 0, 'assets/images/pate-amande.jpg', 'Texture dense et richement parfumée issue d''amandes torréfiées lentement broyées. Sublime en pâtisserie, smoothies ou à la cuillère.', 'Amandes de cajou torréfiées finement broyées, zéro huile ajoutée.', true, 6),
-  ('beurre-amande', 'tartinables', 'Beurre d''Amande de Cajou', 'Beurre onctueux', 'Nouveau', '#E08B1F', 0, 'assets/images/beurre-amande.jpg', 'Un velouté crémeux et fondant obtenu par broyage lent à la meule. Parfait sur du pain chaud, des crêpes, yaourts ou porridges.', '100% amandes de cajou sélectionnées, texture ultra-lisse sans additif.', true, 7)
+  ('beurre-amande', 'tartinables', 'Beurre d''Amande de Cajou', 'Beurre onctueux', 'Nouveau', '#E08B1F', 0, 'assets/images/beurre-amande.jpg', 'Un velouté crémeux et fondant obtenu par broyage lent à la meule. Parfait sur du pain chaud, des crêpes, yaourts ou porridges.', '100% amandes de cajou sélectionnées, texture ultra-lisse sans additif.', true, 7),
+  ('coffret-5-saveurs', 'coffrets', 'Box Découverte 5 Saveurs', 'Coffret complet', 'Cadeau idéal', '#D97706', 0, 'assets/images/coffret-5-saveurs.jpg', 'Réunissez nos 5 saveurs signature (Piment, Poivre, Curcuma, Torréfié & Simple) dans un coffret découverte prêt à partager ou offrir.', '5 pochons kraft assortis : Piment, Poivre, Curcuma, Torréfié et Simple.', true, 8),
+  ('pack-gourmand', 'coffrets', 'Pack Gourmand Ultime', 'Pochons & Pots', 'Best Value', '#8A3E14', 0, 'assets/images/pack-gourmand.jpg', 'L''expérience complète Cajou Passion : 3 pochons phares (Piment, Torréfié, Curcuma) accompagnés de nos 2 pots artisanaux Pâte & Beurre d''amande.', 'Pochons Piment, Torréfié & Curcuma + 1 pot Pâte d''amande + 1 pot Beurre d''amande.', true, 9)
 on conflict (id) do nothing;
 
 insert into public.product_variants (id, product_id, label, weight, price, in_stock, is_popular, sort_order) values
@@ -474,7 +517,11 @@ insert into public.product_variants (id, product_id, label, weight, price, in_st
   ('pate-250g', 'pate-amande', 'Pot 250g', '250g', 0, true, false, 1),
   ('pate-500g', 'pate-amande', 'Pot 500g', '500g', 0, true, true, 2),
   ('beurre-250g', 'beurre-amande', 'Pot 250g', '250g', 0, true, false, 1),
-  ('beurre-500g', 'beurre-amande', 'Pot 500g', '500g', 0, true, false, 2)
+  ('beurre-500g', 'beurre-amande', 'Pot 500g', '500g', 0, true, false, 2),
+  ('coffret-5x100g', 'coffret-5-saveurs', 'Box 5 × 100g', '500g total', 0, true, true, 1),
+  ('coffret-5x500g', 'coffret-5-saveurs', 'Box Familiale 5 × 500g', '2,5kg total', 0, true, false, 2),
+  ('pack-gourmand-duo', 'pack-gourmand', '3 × 100g + 2 × 250g', '800g total', 0, true, true, 1),
+  ('pack-gourmand-xl', 'pack-gourmand', '3 × 500g + 2 × 500g', '2,5kg total', 0, true, false, 2)
 on conflict (id) do nothing;
 
 -- Zones de livraison partout en Côte d'Ivoire (tarifs ajustables depuis l'admin)

@@ -393,12 +393,34 @@
       }
     })();
     const newOrdersCount = state.orders.filter((o) => o.orderStatus === "nouvelle").length;
+    const lowStockItems = [];
+    state.data.products.forEach((p) => {
+      (p.variants || []).forEach((v) => {
+        const hasQty = v.stockQty !== null && v.stockQty !== undefined;
+        if (!v.inStock || (hasQty && Number(v.stockQty) <= 5)) {
+          lowStockItems.push({
+            name: p.name,
+            variant: v.label,
+            qty: hasQty ? Number(v.stockQty) : 0
+          });
+        }
+      });
+    });
 
     el.innerHTML = `
       ${
         state.session.mode !== "supabase"
           ? `<div class="notice-box warn" style="margin-bottom:1.1rem;">
                <strong>Mode Aperçu local actif :</strong> vos modifications sont sauvegardées dans ce navigateur et visibles immédiatement sur <a href="index.html" target="_blank" style="text-decoration:underline;font-weight:700;">la boutique publique</a>. Dès que vous connecterez Supabase dans <code>js/supabase-config.js</code>, elles seront synchronisées en ligne pour tous vos clients.
+             </div>`
+          : ""
+      }
+      ${
+        lowStockItems.length > 0
+          ? `<div class="notice-box warn" style="margin-bottom:1.1rem;border-color:rgba(200,40,28,0.3);background:#FFF1EE;color:#7C1C13;">
+               <strong>Alerte stock (${lowStockItems.length}) :</strong>
+               ${lowStockItems.slice(0, 4).map((it) => `${esc(it.name)} (${esc(it.variant)} : <strong>${it.qty === 0 ? "Rupture" : it.qty + " restant"}</strong>)`).join(" • ")}
+               ${lowStockItems.length > 4 ? ` • +${lowStockItems.length - 4} autre(s)` : ""}
              </div>`
           : ""
       }
@@ -674,6 +696,7 @@
               <option value="all" ${cat === "all" ? "selected" : ""}>Toutes catégories</option>
               <option value="pochons" ${cat === "pochons" ? "selected" : ""}>Pochons</option>
               <option value="tartinables" ${cat === "tartinables" ? "selected" : ""}>Pâte &amp; Beurre</option>
+              <option value="coffrets" ${cat === "coffrets" ? "selected" : ""}>Coffrets &amp; Packs</option>
               <option value="autres" ${cat === "autres" ? "selected" : ""}>Autres</option>
             </select>
             <button type="button" class="btn btn-primary" id="newProductBtn">+ Nouveau produit</button>
@@ -692,9 +715,18 @@
                       : promo.savings > 0
                         ? `<span style="text-decoration:line-through;color:var(--ink-subtle);margin-right:4px;">${fmtPrice(v.price)}</span><strong style="color:var(--red);">${fmtPrice(promo.finalPrice)}</strong>`
                         : `<strong>${fmtPrice(v.price)}</strong>`;
+                  const hasQty = v.stockQty !== null && v.stockQty !== undefined;
+                  const stockBadge =
+                    !v.inStock || (hasQty && Number(v.stockQty) === 0)
+                      ? `<span class="badge inactive">Rupture</span>`
+                      : hasQty && Number(v.stockQty) <= 5
+                        ? `<span class="badge warn">Stock : ${v.stockQty}</span>`
+                        : hasQty
+                          ? `<span class="badge ok">Stock : ${v.stockQty}</span>`
+                          : "";
                   return `
                     <div class="ap-var-row">
-                      <span>${esc(v.label)} ${!v.inStock ? '<span class="badge inactive">Rupture</span>' : ""}</span>
+                      <span>${esc(v.label)} ${stockBadge}</span>
                       <span class="tabular">${priceLabel}</span>
                     </div>`;
                 })
@@ -806,6 +838,7 @@
               <select class="select" id="peCategory">
                 <option value="pochons" ${p.category === "pochons" ? "selected" : ""}>Pochons</option>
                 <option value="tartinables" ${p.category === "tartinables" ? "selected" : ""}>Pâte &amp; Beurre</option>
+                <option value="coffrets" ${p.category === "coffrets" ? "selected" : ""}>Coffrets &amp; Packs</option>
                 <option value="autres" ${p.category === "autres" ? "selected" : ""}>Autres créations</option>
               </select>
             </div>
@@ -863,7 +896,8 @@
                   <input class="input" data-vf="label" value="${esc(v.label)}" placeholder="Ex : Pochon 100g" />
                   <input class="input" data-vf="weight" value="${esc(v.weight)}" placeholder="100g" />
                   <input class="input tabular" type="number" min="0" step="50" data-vf="price" value="${v.price}" placeholder="Prix FCFA" />
-                  <label class="check-inline"><input type="checkbox" data-vf="inStock" ${v.inStock ? "checked" : ""} /> Stock</label>
+                  <input class="input tabular" type="number" min="0" step="1" data-vf="stockQty" value="${v.stockQty === null || v.stockQty === undefined ? "" : v.stockQty}" placeholder="Qté (∞)" title="Laissez vide pour stock illimité" />
+                  <label class="check-inline"><input type="checkbox" data-vf="inStock" ${v.inStock ? "checked" : ""} /> Dispo</label>
                   <label class="check-inline"><input type="checkbox" data-vf="popular" ${v.popular ? "checked" : ""} /> Top</label>
                   <button type="button" class="icon-btn" data-del-var="${i}" title="Retirer">✕</button>
                 </div>`
@@ -891,14 +925,19 @@
         p.ingredients = document.getElementById("peIng").value.trim();
         p.isActive = document.getElementById("peActive").checked;
         p.sortOrder = Number(document.getElementById("peSort").value) || 1;
-        p.variants = [...document.querySelectorAll("#variantsEditorList .variant-editor-row")].map((row, idx) => ({
-          id: p.variants[idx]?.id || "",
-          label: row.querySelector('[data-vf="label"]').value.trim(),
-          weight: row.querySelector('[data-vf="weight"]').value.trim(),
-          price: Math.max(0, Number(row.querySelector('[data-vf="price"]').value) || 0),
-          inStock: row.querySelector('[data-vf="inStock"]').checked,
-          popular: row.querySelector('[data-vf="popular"]').checked
-        }));
+        p.variants = [...document.querySelectorAll("#variantsEditorList .variant-editor-row")].map((row, idx) => {
+          const rawStock = row.querySelector('[data-vf="stockQty"]').value.trim();
+          const stockQty = rawStock === "" ? null : Math.max(0, Math.round(Number(rawStock)));
+          return {
+            id: p.variants[idx]?.id || "",
+            label: row.querySelector('[data-vf="label"]').value.trim(),
+            weight: row.querySelector('[data-vf="weight"]').value.trim(),
+            price: Math.max(0, Number(row.querySelector('[data-vf="price"]').value) || 0),
+            stockQty,
+            inStock: stockQty === 0 ? false : row.querySelector('[data-vf="inStock"]').checked,
+            popular: row.querySelector('[data-vf="popular"]').checked
+          };
+        });
       };
 
       document.getElementById("peImage")?.addEventListener("input", (e) => {
@@ -1091,6 +1130,7 @@
           <select class="select" id="prTarget">
             <option value="pochons" ${current === "pochons" ? "selected" : ""}>Pochons (toutes saveurs)</option>
             <option value="tartinables" ${current === "tartinables" ? "selected" : ""}>Pâte &amp; Beurre d'amande</option>
+            <option value="coffrets" ${current === "coffrets" ? "selected" : ""}>Coffrets &amp; Packs découverte</option>
           </select>`;
       }
       if (scope === "product") {
