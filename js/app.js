@@ -85,6 +85,7 @@
       brand: window.CAJOU_DEFAULT_CONFIG.brand,
       wave: window.CAJOU_DEFAULT_CONFIG.wave,
       faq: window.CAJOU_DEFAULT_CONFIG.faq,
+      reviews: window.CAJOU_DEFAULT_CONFIG.reviews || [],
       coupons: window.CAJOU_DEFAULT_CONFIG.coupons || [],
       deliveryZones: window.CAJOU_DEFAULT_CONFIG.deliveryZones,
       promotions: window.CAJOU_DEFAULT_CONFIG.promotions || [],
@@ -288,9 +289,25 @@
     renderPromoBanner();
   }
 
+  let promoCountdownTimer = null;
+
+  function formatCountdown(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const days = Math.floor(totalSec / 86400);
+    const hours = Math.floor((totalSec % 86400) / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = (x) => String(x).padStart(2, "0");
+    if (days > 0) return `${pad(days)}j ${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
+    return `${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
+  }
+
   function renderPromoBanner() {
     const strip = document.getElementById("promoStrip");
     if (!strip) return;
+    clearInterval(promoCountdownTimer);
+    promoCountdownTimer = null;
+
     const active = Store.getActivePromotions(state.data.promotions);
     if (active.length === 0) {
       strip.classList.remove("visible");
@@ -303,14 +320,48 @@
         ? `-${lead.discountValue}%`
         : `-${formatPrice(lead.discountValue)}`;
     const msg = lead.bannerText || lead.title;
-    const endLabel = lead.endsAt ? `Valable jusqu'au ${formatDateShort(lead.endsAt)}` : "";
+    const endMs = lead.endsAt ? new Date(lead.endsAt).getTime() : NaN;
+    const hasEnd = !isNaN(endMs) && endMs > Date.now();
+    const endLabel = hasEnd ? `Jusqu'au ${formatDateShort(lead.endsAt)}` : "";
 
     strip.innerHTML = `
       <span class="promo-strip-pill">Promo ${escapeHtml(discountText)}</span>
       <span>${escapeHtml(msg)}</span>
+      ${hasEnd ? `<span class="promo-countdown tabular" id="promoCountdown">Fin dans ${formatCountdown(endMs - Date.now())}</span>` : ""}
       ${endLabel ? `<span style="opacity:0.86;font-weight:500;">• ${escapeHtml(endLabel)}</span>` : ""}
     `;
     strip.classList.add("visible");
+
+    if (hasEnd) {
+      promoCountdownTimer = setInterval(() => {
+        const cdEl = document.getElementById("promoCountdown");
+        const remaining = endMs - Date.now();
+        if (!cdEl) {
+          clearInterval(promoCountdownTimer);
+          promoCountdownTimer = null;
+          return;
+        }
+        if (remaining <= 0) {
+          clearInterval(promoCountdownTimer);
+          promoCountdownTimer = null;
+          renderPromoBanner();
+          renderCatalog();
+          return;
+        }
+        cdEl.textContent = `Fin dans ${formatCountdown(remaining)}`;
+      }, 1000);
+    }
+  }
+
+  function getFreeDeliveryThreshold() {
+    return Math.max(0, Number(state.data.brand?.freeDeliveryThreshold) || 0);
+  }
+
+  function getEffectiveDeliveryFee(zone, netProductSubtotal) {
+    const baseFee = Math.max(0, Number(zone?.fee) || 0);
+    const threshold = getFreeDeliveryThreshold();
+    if (threshold > 0 && netProductSubtotal >= threshold) return 0;
+    return baseFee;
   }
 
   /* --------------------------------------------------------------------------
@@ -626,7 +677,29 @@
       )
       .join("");
 
+    const freeThreshold = getFreeDeliveryThreshold();
+    const freeRemaining = Math.max(0, freeThreshold - subtotal);
+    const freePct = freeThreshold > 0 ? Math.min(100, Math.round((subtotal / freeThreshold) * 100)) : 0;
+    const freeUnlocked = freeThreshold > 0 && freeRemaining === 0;
+    const freeShipHtml =
+      freeThreshold > 0
+        ? `<div class="free-ship-gauge ${freeUnlocked ? "is-unlocked" : ""}">
+             <div class="free-ship-gauge-head">
+               <span>${
+                 freeUnlocked
+                   ? "Livraison gratuite débloquée !"
+                   : `Plus que <strong class="tabular">${formatPrice(freeRemaining)}</strong> pour la livraison gratuite !`
+               }</span>
+               <span class="free-ship-gauge-pct tabular">${freePct}%</span>
+             </div>
+             <div class="free-ship-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${freePct}">
+               <div class="free-ship-fill" style="width:${freePct}%;"></div>
+             </div>
+           </div>`
+        : "";
+
     footer.innerHTML = `
+      ${freeShipHtml}
       ${
         discountTotal > 0
           ? `<div class="savings-banner">
@@ -649,7 +722,7 @@
       }
       <div class="summary-row">
         <span>Livraison (Côte d'Ivoire)</span>
-        <span>Choisie à l'étape suivante</span>
+        <span>${freeUnlocked ? `<span class="checkout-free-badge">Gratuite ✓</span>` : "Choisie à l'étape suivante"}</span>
       </div>
       <div class="summary-row total">
         <span>Total estimé</span>
@@ -712,6 +785,70 @@
     if (!document.querySelector(".modal.open") && !document.getElementById("cartDrawer")?.classList.contains("open")) {
       document.body.classList.remove("modal-open");
     }
+  }
+
+  /* --------------------------------------------------------------------------
+   * Avis Clients (Témoignages)
+   * ------------------------------------------------------------------------ */
+  function renderReviews() {
+    const grid = document.getElementById("reviewsGrid");
+    const summaryPill = document.getElementById("reviewsSummaryPill");
+    const section = document.getElementById("avis");
+    if (!grid) return;
+
+    const reviews = (state.data.reviews || []).filter((r) => r.isActive !== false);
+    if (reviews.length === 0) {
+      if (section) section.style.display = "none";
+      return;
+    }
+    if (section) section.style.display = "";
+
+    const avg =
+      reviews.reduce((sum, r) => sum + Math.min(5, Math.max(1, Number(r.rating) || 5)), 0) /
+      reviews.length;
+    const avgLabel = avg.toFixed(1).replace(".", ",");
+    if (summaryPill) {
+      summaryPill.hidden = false;
+      summaryPill.innerHTML = `
+        <span class="reviews-summary-stars" aria-hidden="true">${"★".repeat(Math.round(avg))}${"☆".repeat(5 - Math.round(avg))}</span>
+        <strong class="tabular">${avgLabel} / 5</strong>
+        <span style="color:var(--ink-muted);font-weight:600;">• ${reviews.length} avis vérifié${reviews.length > 1 ? "s" : ""}</span>
+      `;
+    }
+
+    const getInitials = (name = "") =>
+      String(name)
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p) => p[0] || "")
+        .join("")
+        .toUpperCase() || "CP";
+
+    grid.innerHTML = reviews
+      .map((r) => {
+        const rating = Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5)));
+        const starsHtml = Array.from({ length: 5 }, (_, i) =>
+          `<span class="${i < rating ? "" : "off"}">★</span>`
+        ).join("");
+        return `
+          <article class="review-card reveal in">
+            <div class="review-card-top">
+              <div class="review-stars" aria-label="Note ${rating} sur 5">${starsHtml}</div>
+              ${r.isVerified !== false ? `<span class="review-verified">✓ Client vérifié</span>` : ""}
+            </div>
+            <p class="review-quote">« ${escapeHtml(r.comment)} »</p>
+            <div class="review-author">
+              <span class="review-avatar" aria-hidden="true">${escapeHtml(getInitials(r.authorName))}</span>
+              <div>
+                <strong>${escapeHtml(r.authorName)}</strong>
+                ${r.city ? `<span>${escapeHtml(r.city)}</span>` : ""}
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
   }
 
   /* --------------------------------------------------------------------------
@@ -805,8 +942,19 @@
       }
     }
 
-    const total = Math.max(0, subtotal - couponDiscount) + (Number(defaultZone.fee) || 0);
+    const netSubtotal = Math.max(0, subtotal - couponDiscount);
+    const effectiveFee = getEffectiveDeliveryFee(defaultZone, netSubtotal);
+    const isAutoFree = effectiveFee === 0 && (Number(defaultZone.fee) || 0) > 0;
+    const total = netSubtotal + effectiveFee;
     const { wave, brand } = state.data;
+
+    const formatDeliveryDisplay = (zoneObj, feeVal) => {
+      const baseFee = Number(zoneObj?.fee) || 0;
+      if (feeVal === 0 && baseFee > 0) {
+        return `<span class="checkout-old-fee tabular">${formatPrice(baseFee)}</span><span class="checkout-free-badge">Gratuite</span>`;
+      }
+      return feeVal === 0 ? "Gratuit" : formatPrice(feeVal);
+    };
 
     body.innerHTML = `
       <form id="checkoutForm" novalidate>
@@ -844,7 +992,7 @@
           </div>
           <div class="summary-row">
             <span>Frais de livraison</span>
-            <strong class="tabular" id="checkoutDeliveryFee">${defaultZone.fee === 0 ? "Gratuit" : formatPrice(defaultZone.fee)}</strong>
+            <strong class="tabular" id="checkoutDeliveryFee">${formatDeliveryDisplay(defaultZone, effectiveFee)}</strong>
           </div>
           <div class="summary-row total" style="margin-bottom:0;">
             <span>Total à payer</span>
@@ -925,8 +1073,11 @@
         const chk = Store.validateCoupon(state.appliedCoupon.code, subtotal, state.data.coupons);
         if (chk.valid) cDisc = chk.discount;
       }
-      const grand = Math.max(0, subtotal - cDisc) + (Number(z.fee) || 0);
-      document.getElementById("checkoutDeliveryFee").textContent = z.fee === 0 ? "Gratuit" : formatPrice(z.fee);
+      const netSub = Math.max(0, subtotal - cDisc);
+      const fee = getEffectiveDeliveryFee(z, netSub);
+      const grand = netSub + fee;
+      const feeEl = document.getElementById("checkoutDeliveryFee");
+      if (feeEl) feeEl.innerHTML = formatDeliveryDisplay(z, fee);
       document.getElementById("checkoutGrandTotal").textContent = formatPrice(grand);
       const preTotal = document.getElementById("wavePreTotalText");
       if (preTotal) preTotal.textContent = formatPrice(grand);
@@ -1033,7 +1184,9 @@
       }
     }
 
-    const total = Math.max(0, subtotal - couponDiscount) + (Number(zone.fee) || 0);
+    const netSubtotal = Math.max(0, subtotal - couponDiscount);
+    const effectiveFee = getEffectiveDeliveryFee(zone, netSubtotal);
+    const total = netSubtotal + effectiveFee;
     const ref = generateOrderRef();
 
     const order = {
@@ -1042,6 +1195,7 @@
       customer: { name, phone, address, note },
       zone,
       items: entries.map((e) => ({
+        variantId: e.variantId,
         name: e.product.name,
         variant: e.variant.label,
         weight: e.variant.weight,
@@ -1055,7 +1209,7 @@
       discountTotal,
       couponCode,
       couponDiscount,
-      deliveryFee: Number(zone.fee) || 0,
+      deliveryFee: effectiveFee,
       total,
       waveTxRef,
       paymentStatus: "en_attente"
@@ -1745,6 +1899,7 @@
       card.style.setProperty("--stagger", `${Math.min(idx * 70, 420)}ms`);
       card.classList.add("anim-in");
     });
+    renderReviews();
     renderFaq();
     checkWaveReturnStatus();
   }

@@ -81,6 +81,7 @@ create table if not exists public.site_settings (
   wave_phone text not null default '',
   wave_api_endpoint text not null default '/api/wave/checkout',
   wave_instructions text not null default 'Après validation de vos informations, scannez le QR code Wave Business avec votre application Wave pour régler le montant exact.',
+  free_delivery_threshold integer not null default 0 check (free_delivery_threshold >= 0),
   updated_at timestamptz not null default now()
 );
 
@@ -90,6 +91,7 @@ alter table public.site_settings add column if not exists facebook_url text not 
 alter table public.site_settings add column if not exists tiktok_url text not null default '';
 alter table public.site_settings add column if not exists instagram_url text not null default '';
 alter table public.site_settings add column if not exists whatsapp_message text not null default 'Bonjour Cajou Passion ! Je souhaite avoir des informations sur vos produits et passer commande.';
+alter table public.site_settings add column if not exists free_delivery_threshold integer not null default 0;
 
 drop trigger if exists trg_site_settings_updated on public.site_settings;
 create trigger trg_site_settings_updated
@@ -213,6 +215,7 @@ create table if not exists public.orders (
   wave_tx_ref text not null default '',
   payment_status text not null default 'en_attente' check (payment_status in ('en_attente', 'paye', 'echoue')),
   order_status text not null default 'nouvelle' check (order_status in ('nouvelle', 'confirmee', 'en_preparation', 'expediee', 'livree', 'annulee')),
+  stock_decremented boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -220,6 +223,7 @@ create table if not exists public.orders (
 -- Migration idempotente si la table orders existait déjà
 alter table public.orders add column if not exists coupon_code text not null default '';
 alter table public.orders add column if not exists coupon_discount integer not null default 0;
+alter table public.orders add column if not exists stock_decremented boolean not null default false;
 
 create index if not exists idx_orders_created on public.orders(created_at desc);
 
@@ -346,6 +350,81 @@ before update on public.faq_items
 for each row execute function public.set_updated_at();
 
 -- ----------------------------------------------------------------------------
+-- 6d. AVIS CLIENTS / TÉMOIGNAGES (administrables)
+-- ----------------------------------------------------------------------------
+create table if not exists public.customer_reviews (
+  id text primary key,
+  author_name text not null,
+  city text not null default '',
+  rating integer not null default 5 check (rating between 1 and 5),
+  comment text not null,
+  is_verified boolean not null default true,
+  is_active boolean not null default true,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+-- Décrémentation atomique et idempotente du stock à la commande / confirmation de paiement
+create or replace function public.decrement_order_stock(p_ref text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order public.orders%rowtype;
+  v_item jsonb;
+  v_variant_id text;
+  v_qty integer;
+  v_prod_name text;
+  v_variant_label text;
+begin
+  select * into v_order
+  from public.orders
+  where upper(order_ref) = upper(trim(coalesce(p_ref, '')))
+  for update;
+
+  if not found or v_order.stock_decremented then
+    return false;
+  end if;
+
+  for v_item in select * from jsonb_array_elements(coalesce(v_order.items, '[]'::jsonb))
+  loop
+    v_variant_id := nullif(trim(coalesce(v_item->>'variantId', '')), '');
+    v_qty := greatest(0, coalesce((v_item->>'qty')::integer, 0));
+
+    if v_qty = 0 then
+      continue;
+    end if;
+
+    if v_variant_id is null then
+      v_prod_name := trim(coalesce(v_item->>'name', ''));
+      v_variant_label := trim(coalesce(v_item->>'variant', ''));
+      select pv.id into v_variant_id
+      from public.product_variants pv
+      join public.products p on p.id = pv.product_id
+      where lower(p.name) = lower(v_prod_name)
+        and lower(pv.label) = lower(v_variant_label)
+      limit 1;
+    end if;
+
+    if v_variant_id is not null then
+      update public.product_variants
+      set stock_qty = case when stock_qty is null then null else greatest(0, stock_qty - v_qty) end,
+          in_stock = case when stock_qty is not null and stock_qty - v_qty <= 0 then false else in_stock end
+      where id = v_variant_id;
+    end if;
+  end loop;
+
+  update public.orders
+  set stock_decremented = true
+  where id = v_order.id;
+
+  return true;
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
 -- 7. ROW LEVEL SECURITY (RLS)
 -- ----------------------------------------------------------------------------
 alter table public.site_settings enable row level security;
@@ -356,6 +435,7 @@ alter table public.delivery_zones enable row level security;
 alter table public.orders enable row level security;
 alter table public.coupon_codes enable row level security;
 alter table public.faq_items enable row level security;
+alter table public.customer_reviews enable row level security;
 
 -- admin_profiles
 drop policy if exists "Admin reads own profile" on public.admin_profiles;
@@ -456,6 +536,18 @@ create policy "Public reads active faq"
 drop policy if exists "Admin manages faq" on public.faq_items;
 create policy "Admin manages faq"
   on public.faq_items for all
+  using (public.is_admin())
+  with check (public.is_admin());
+
+-- customer_reviews
+drop policy if exists "Public reads active reviews" on public.customer_reviews;
+create policy "Public reads active reviews"
+  on public.customer_reviews for select
+  using (is_active = true or public.is_admin());
+
+drop policy if exists "Admin manages reviews" on public.customer_reviews;
+create policy "Admin manages reviews"
+  on public.customer_reviews for all
   using (public.is_admin())
   with check (public.is_admin());
 
@@ -572,6 +664,12 @@ insert into public.faq_items (id, question, answer, is_active, sort_order) value
   ('faq-promos', 'Comment fonctionnent vos promotions et codes promo ?', 'Pendant nos périodes promotionnelles, les réductions s''appliquent automatiquement sur les pochons ou pots concernés. Vous pouvez également saisir un code promo au moment de valider votre commande.', true, 3),
   ('faq-difference', 'Quelle est la différence entre la pâte et le beurre d''amande de cajou ?', 'Notre pâte d''amande offre une texture plus corsée et rustique, idéale pour la cuisine, la pâtisserie et les sauces onctueuses. Notre beurre d''amande est broyé plus finement pour une texture lisse et fondante, parfaite à tartiner.', true, 4),
   ('faq-conservation', 'Comment conserver mes pochons et mes pots ?', 'Nos pochons kraft refermables par zip préservent tout le croquant jusqu''à 6 mois à l''abri de la chaleur et de l''humidité. Les pots de pâte et beurre se conservent à température ambiante (remuez naturellement avant usage).', true, 5)
+on conflict (id) do nothing;
+
+insert into public.customer_reviews (id, author_name, city, rating, comment, is_verified, is_active, sort_order) values
+  ('rev-cocody', 'Aya Kouassi', 'Abidjan — Cocody', 5, 'Le cajou au piment est devenu indispensable à nos apéros ! Les pochons kraft gardent vraiment le croquant et le paiement Wave est ultra rapide.', true, true, 1),
+  ('rev-bouake', 'Jean-Marc Bamba', 'Bouaké', 5, 'J''ai commandé la Box Découverte 5 Saveurs pour goûter : coup de cœur pour le curcuma et le torréfié. Livraison reçue en 48h bien emballée.', true, true, 2),
+  ('rev-yakro', 'Mariam Diabaté', 'Yamoussoukro', 5, 'Le beurre d''amande de cajou est super onctueux et 100% naturel, mes enfants l''adorent au petit-déjeuner sur du pain chaud !', true, true, 3)
 on conflict (id) do nothing;
 
 -- ============================================================================

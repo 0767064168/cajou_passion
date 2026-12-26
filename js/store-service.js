@@ -55,6 +55,7 @@
         heroTitle: row.hero_title || def.brand.heroTitle,
         heroLead: row.hero_lead || def.brand.heroLead,
         currency: row.currency || "FCFA",
+        freeDeliveryThreshold: Math.max(0, Number(row.free_delivery_threshold) || 0),
         whatsappNumber: row.whatsapp_number || "",
         whatsappMessage: row.whatsapp_message || def.brand.whatsappMessage || "",
         displayPhone: row.display_phone || "",
@@ -119,6 +120,19 @@
     };
   }
 
+  function mapReviewFromDb(r) {
+    return {
+      id: r.id,
+      authorName: r.author_name || "",
+      city: r.city || "",
+      rating: Math.min(5, Math.max(1, Number(r.rating) || 5)),
+      comment: r.comment || "",
+      isVerified: r.is_verified !== false,
+      isActive: r.is_active !== false,
+      sortOrder: Number(r.sort_order) || 0
+    };
+  }
+
   function mapZoneFromDb(r) {
     return {
       id: r.id,
@@ -151,7 +165,8 @@
       total: Number(r.total) || 0,
       waveTxRef: r.wave_tx_ref || "",
       paymentStatus: r.payment_status || "en_attente",
-      orderStatus: r.order_status || "nouvelle"
+      orderStatus: r.order_status || "nouvelle",
+      stockDecremented: Boolean(r.stock_decremented)
     };
   }
 
@@ -171,6 +186,9 @@
           parsed.faq = Array.isArray(parsed.faq)
             ? parsed.faq
             : deepClone(window.CAJOU_DEFAULT_CONFIG.faq || []);
+          parsed.reviews = Array.isArray(parsed.reviews)
+            ? parsed.reviews
+            : deepClone(window.CAJOU_DEFAULT_CONFIG.reviews || []);
           parsed.deliveryZones = Array.isArray(parsed.deliveryZones) ? parsed.deliveryZones : [];
           parsed.wave = {
             ...deepClone(window.CAJOU_DEFAULT_CONFIG.wave || {}),
@@ -259,6 +277,20 @@
               }
             });
             parsed.v18CoffretsChecked = true;
+            try {
+              localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
+            } catch {}
+          }
+          // Migration v19 : seuil livraison gratuite par défaut + avis clients d'exemple
+          if (!parsed.v19Seeded) {
+            if (!parsed.brand) parsed.brand = {};
+            if (parsed.brand.freeDeliveryThreshold === undefined || parsed.brand.freeDeliveryThreshold === null) {
+              parsed.brand.freeDeliveryThreshold = window.CAJOU_DEFAULT_CONFIG.brand.freeDeliveryThreshold ?? 15000;
+            }
+            if (!Array.isArray(parsed.reviews) || parsed.reviews.length === 0) {
+              parsed.reviews = deepClone(window.CAJOU_DEFAULT_CONFIG.reviews || []);
+            }
+            parsed.v19Seeded = true;
             try {
               localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
             } catch {}
@@ -409,11 +441,15 @@
     if (!client) {
       const local = readLocalStore();
       const rawFaq = local.faq || window.CAJOU_DEFAULT_CONFIG.faq || [];
+      const rawReviews = local.reviews || window.CAJOU_DEFAULT_CONFIG.reviews || [];
       return {
         source: "local",
         brand: local.brand,
         wave: local.wave,
         faq: (includeInactive ? rawFaq : rawFaq.filter((f) => f.isActive !== false))
+          .slice()
+          .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
+        reviews: (includeInactive ? rawReviews : rawReviews.filter((r) => r.isActive !== false))
           .slice()
           .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
         coupons: includeInactive
@@ -433,14 +469,15 @@
     }
 
     try {
-      const [settingsRes, productsRes, variantsRes, promosRes, zonesRes, couponsRes, faqRes] = await Promise.all([
+      const [settingsRes, productsRes, variantsRes, promosRes, zonesRes, couponsRes, faqRes, reviewsRes] = await Promise.all([
         client.from("site_settings").select("*").eq("id", "default").maybeSingle(),
         client.from("products").select("*").order("sort_order", { ascending: true }),
         client.from("product_variants").select("*").order("sort_order", { ascending: true }),
         client.from("promotions").select("*").order("created_at", { ascending: false }),
         client.from("delivery_zones").select("*").order("sort_order", { ascending: true }),
         client.from("coupon_codes").select("*").order("created_at", { ascending: false }),
-        client.from("faq_items").select("*").order("sort_order", { ascending: true })
+        client.from("faq_items").select("*").order("sort_order", { ascending: true }),
+        client.from("customer_reviews").select("*").order("sort_order", { ascending: true })
       ]);
 
       if (productsRes.error) throw productsRes.error;
@@ -493,11 +530,17 @@
         : faqRes.data.map(mapFaqFromDb);
       if (!includeInactive) faq = faq.filter((f) => f.isActive !== false);
 
+      let reviews = reviewsRes.error || !reviewsRes.data?.length
+        ? deepClone(window.CAJOU_DEFAULT_CONFIG.reviews || [])
+        : reviewsRes.data.map(mapReviewFromDb);
+      if (!includeInactive) reviews = reviews.filter((r) => r.isActive !== false);
+
       return {
         source: "supabase",
         brand,
         wave,
         faq,
+        reviews,
         coupons,
         deliveryZones,
         promotions,
@@ -512,6 +555,7 @@
         brand: local.brand,
         wave: local.wave,
         faq: (local.faq || window.CAJOU_DEFAULT_CONFIG.faq).filter((f) => includeInactive || f.isActive !== false),
+        reviews: (local.reviews || window.CAJOU_DEFAULT_CONFIG.reviews || []).filter((r) => includeInactive || r.isActive !== false),
         coupons: (local.coupons || []).filter((c) => includeInactive || c.isActive),
         deliveryZones: local.deliveryZones.filter((z) => includeInactive || z.isActive !== false),
         promotions: local.promotions.filter((p) => includeInactive || p.isActive),
@@ -523,7 +567,59 @@
   /* --------------------------------------------------------------------------
    * Commandes (Création publique + Gestion admin)
    * ------------------------------------------------------------------------ */
+  async function decrementOrderStock(orderOrRef) {
+    const ref = typeof orderOrRef === "string" ? orderOrRef.trim() : String(orderOrRef?.ref || "").trim();
+    if (!ref) return false;
+    if (client) {
+      try {
+        const { data, error } = await client.rpc("decrement_order_stock", { p_ref: ref });
+        if (error) {
+          console.warn("Décrémentation stock Supabase ignorée :", error.message || error);
+          return false;
+        }
+        return Boolean(data);
+      } catch (err) {
+        console.warn("Décrémentation stock Supabase échouée :", err);
+        return false;
+      }
+    }
+
+    const orders = readLocalOrders();
+    const oIdx = orders.findIndex((o) => String(o.ref || "").toUpperCase() === ref.toUpperCase());
+    const targetOrder = oIdx !== -1 ? orders[oIdx] : (typeof orderOrRef === "object" ? orderOrRef : null);
+    if (!targetOrder || targetOrder.stockDecremented) return false;
+
+    const store = readLocalStore();
+    let changed = false;
+    (targetOrder.items || []).forEach((it) => {
+      const qty = Math.max(0, Number(it.qty) || 0);
+      if (!qty) return;
+      for (const p of store.products || []) {
+        const v = (p.variants || []).find(
+          (vr) =>
+            (it.variantId && vr.id === it.variantId) ||
+            (!it.variantId && p.name === it.name && vr.label === it.variant)
+        );
+        if (v && v.stockQty !== null && v.stockQty !== undefined) {
+          const next = Math.max(0, Number(v.stockQty) - qty);
+          v.stockQty = next;
+          if (next === 0) v.inStock = false;
+          changed = true;
+          break;
+        }
+      }
+    });
+    if (changed) writeLocalStore(store);
+
+    if (oIdx !== -1) {
+      orders[oIdx] = { ...orders[oIdx], stockDecremented: true };
+      writeLocalOrders(orders);
+    }
+    return true;
+  }
+
   async function createOrder(order) {
+    let sbInserted = false;
     if (client) {
       const { error } = await client.from("orders").insert({
         order_ref: order.ref,
@@ -546,8 +642,12 @@
       });
       if (error) {
         console.warn("Erreur insertion commande Supabase :", error);
-      } else if (order.couponCode) {
-        await client.rpc("increment_coupon_use", { p_code: order.couponCode });
+      } else {
+        sbInserted = true;
+        if (order.couponCode) {
+          await client.rpc("increment_coupon_use", { p_code: order.couponCode });
+        }
+        await decrementOrderStock(order.ref);
       }
     } else if (order.couponCode) {
       const store = readLocalStore();
@@ -564,9 +664,13 @@
     history.unshift({
       ...order,
       paymentStatus: order.paymentStatus || "en_attente",
-      orderStatus: "nouvelle"
+      orderStatus: "nouvelle",
+      stockDecremented: sbInserted ? true : false
     });
     writeLocalOrders(history);
+    if (!client) {
+      await decrementOrderStock(order.ref);
+    }
     return order;
   }
 
@@ -934,6 +1038,7 @@
         hero_title: brand.heroTitle || "",
         hero_lead: brand.heroLead || "",
         currency: brand.currency || "FCFA",
+        free_delivery_threshold: Math.max(0, Math.round(Number(brand.freeDeliveryThreshold) || 0)),
         whatsapp_number: brand.whatsappNumber || "",
         whatsapp_message: brand.whatsappMessage || "",
         display_phone: brand.displayPhone || "",
@@ -1080,12 +1185,61 @@
     return cleaned;
   }
 
+  /* --------------------------------------------------------------------------
+   * CRUD Admin — Avis Clients (Témoignages)
+   * ------------------------------------------------------------------------ */
+  async function saveReviews(items) {
+    const cleaned = (items || [])
+      .filter((r) => String(r.authorName || "").trim() && String(r.comment || "").trim())
+      .map((r, idx) => ({
+        id: r.id ? slugify(r.id) : `rev-${Date.now()}-${idx + 1}`,
+        authorName: String(r.authorName).trim(),
+        city: String(r.city || "").trim(),
+        rating: Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5))),
+        comment: String(r.comment).trim(),
+        isVerified: r.isVerified !== false,
+        isActive: r.isActive !== false,
+        sortOrder: idx + 1
+      }));
+
+    if (client) {
+      const { data: existing } = await client.from("customer_reviews").select("id");
+      const keep = new Set(cleaned.map((r) => r.id));
+      const toDelete = (existing || []).map((e) => e.id).filter((id) => !keep.has(id));
+      if (toDelete.length > 0) {
+        await client.from("customer_reviews").delete().in("id", toDelete);
+      }
+      if (cleaned.length > 0) {
+        const { error } = await client.from("customer_reviews").upsert(
+          cleaned.map((r) => ({
+            id: r.id,
+            author_name: r.authorName,
+            city: r.city,
+            rating: r.rating,
+            comment: r.comment,
+            is_verified: r.isVerified,
+            is_active: r.isActive,
+            sort_order: r.sortOrder
+          }))
+        );
+        if (error) throw error;
+      }
+      return cleaned;
+    }
+
+    const store = readLocalStore();
+    store.reviews = cleaned;
+    writeLocalStore(store);
+    return cleaned;
+  }
+
   window.CajouStore = {
     isSupabaseConfigured,
     client,
     slugify,
     loadStoreData,
     createOrder,
+    decrementOrderStock,
     listOrders,
     updateOrderStatus,
     updateOrderWaveRef,
@@ -1102,6 +1256,7 @@
     saveCoupon,
     deleteCoupon,
     saveFaqItems,
+    saveReviews,
     saveDeliveryZones,
     saveSettings,
     // Promo & Coupon Engine

@@ -127,6 +127,7 @@
     coupons: "Codes promo",
     orders: "Commandes clients",
     delivery: "Livraisons (Côte d'Ivoire)",
+    reviews: "Avis clients & Témoignages",
     faq: "Gestion de la FAQ",
     settings: "Contenu du site & Wave Business"
   };
@@ -155,6 +156,7 @@
     else if (state.view === "coupons") renderCoupons(content);
     else if (state.view === "orders") renderOrders(content);
     else if (state.view === "delivery") renderDelivery(content);
+    else if (state.view === "reviews") renderReviewsAdmin(content);
     else if (state.view === "faq") renderFaqAdmin(content);
     else if (state.view === "settings") renderSettings(content);
   }
@@ -1563,6 +1565,187 @@
     toast(`${orders.length} commande(s) exportée(s) en CSV ✓`);
   }
 
+  function sanitizeCiPhoneForWa(raw = "") {
+    let digits = String(raw || "").replace(/[^\d]/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("00")) digits = digits.slice(2);
+    if (digits.length === 10 && digits.startsWith("0")) digits = `225${digits}`;
+    return digits;
+  }
+
+  function buildOrderStatusWaUrl(order) {
+    const phone = sanitizeCiPhoneForWa(order?.customer?.phone || "");
+    if (!phone) return "";
+    const brandName = state.data?.brand?.name || "Cajou Passion";
+    const firstName = String(order?.customer?.name || "").trim().split(/\s+/)[0] || "";
+    const greeting = firstName ? `Bonjour ${firstName} !` : "Bonjour !";
+    const statusMap = {
+      nouvelle: `Nous avons bien reçu votre commande *${order.ref}* (${fmtPrice(order.total)}). Merci de votre confiance chez *${brandName}* !`,
+      confirmee: `Votre commande *${order.ref}* (${fmtPrice(order.total)}) est *confirmée* ✓ Nous lançons sa préparation dès maintenant.`,
+      en_preparation: `Votre commande *${order.ref}* est actuellement *en cours de préparation* avec des pochons bien frais !`,
+      expediee: `Bonne nouvelle ! Votre commande *${order.ref}* a été *expédiée* vers *${order.zone?.label || "votre destination"}*. Vous serez contacté(e) pour la remise.`,
+      livree: `Votre commande *${order.ref}* a bien été *livrée* ! Merci pour votre confiance et bonne dégustation avec *${brandName}* ! N'hésitez pas à nous laisser un avis.`,
+      annulee: `Votre commande *${order.ref}* a été *annulée*. N'hésitez pas à nous répondre ici si vous souhaitez la reprogrammer.`
+    };
+    const bodyText = statusMap[order.orderStatus] || statusMap.nouvelle;
+    const payNote =
+      order.paymentStatus === "paye"
+        ? "\nStatut paiement : Wave confirmé ✓"
+        : order.paymentStatus === "en_attente"
+          ? "\nStatut paiement : En attente de règlement Wave"
+          : "";
+    return `https://wa.me/${phone}?text=${encodeURIComponent(`${greeting}\n\n${bodyText}${payNote}\n\n— L'équipe ${brandName}`)}`;
+  }
+
+  function buildAdminReceiptHtml(order) {
+    const brand = state.data?.brand || {};
+    const wave = state.data?.wave || {};
+    const totalQty = (order.items || []).reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+    const hasTxRef = Boolean(order.waveTxRef && order.waveTxRef.trim());
+    const isPaid = order.paymentStatus === "paye";
+    const statusText = isPaid
+      ? "Paiement Wave confirmé ✓"
+      : hasTxRef
+        ? "Réf. Wave transmise"
+        : "En attente Wave";
+    const displayWavePhone = wave.phoneNumber || brand.displayPhone || "";
+    const contactParts = [brand.displayPhone, brand.email, brand.location].filter(Boolean);
+
+    return `
+      <article class="receipt-luxury" aria-label="Reçu de commande ${esc(order.ref)}">
+        <div class="receipt-accent-bar" aria-hidden="true"></div>
+        <header class="receipt-brand-header">
+          <div class="receipt-brand-main">
+            <img src="assets/images/logo-cajou-passion.jpg" alt="Logo ${esc(brand.name || "Cajou Passion")}" class="receipt-logo-primary" />
+            <div>
+              <h3 class="receipt-brand-title">${esc(brand.name || "Cajou Passion")}</h3>
+              <p class="receipt-brand-slogan">${esc(brand.slogan || "Le cajou autrement !")}</p>
+            </div>
+          </div>
+          <div class="receipt-origin-badge">
+            <img src="assets/images/logo-maison-du-cajou.jpg" alt="Logo La Maison du Cajou" class="receipt-logo-origin" />
+            <div>
+              <span class="receipt-origin-kicker">Origine</span>
+              <strong class="receipt-origin-name">La Maison du Cajou</strong>
+            </div>
+          </div>
+        </header>
+
+        <div class="receipt-meta-strip">
+          <div>
+            <span class="receipt-meta-label">Reçu de commande</span>
+            <strong class="receipt-meta-ref tabular">${esc(order.ref)}</strong>
+          </div>
+          <div>
+            <span class="receipt-meta-label">Date &amp; heure</span>
+            <span class="receipt-meta-date">${esc(fmtDate(order.createdAt))}</span>
+          </div>
+          <div class="receipt-status-wrap">
+            <span class="receipt-status-pill ${isPaid || hasTxRef ? "is-sent" : ""}">${esc(statusText)}</span>
+          </div>
+        </div>
+
+        <div class="receipt-info-grid">
+          <div class="receipt-info-block">
+            <span class="receipt-section-title">Client</span>
+            <strong class="receipt-info-name">${esc(order.customer?.name || "")}</strong>
+            <span class="receipt-info-line tabular">${esc(order.customer?.phone || "")}</span>
+          </div>
+          <div class="receipt-info-block">
+            <span class="receipt-section-title">Livraison</span>
+            <strong class="receipt-info-zone">${esc(order.zone?.label || "Côte d'Ivoire")}</strong>
+            <span class="receipt-info-line">${esc(order.customer?.address || "")}</span>
+            ${order.customer?.note ? `<span class="receipt-info-note">Note : ${esc(order.customer.note)}</span>` : ""}
+          </div>
+        </div>
+
+        <div class="receipt-table-wrap">
+          <table class="receipt-table">
+            <thead>
+              <tr>
+                <th>Article &amp; format</th>
+                <th class="num">Qté</th>
+                <th class="num">P.U.</th>
+                <th class="num">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(order.items || [])
+                .map((it) => {
+                  const hasItemPromo = it.originalPrice && Number(it.originalPrice) > Number(it.price);
+                  return `
+                    <tr>
+                      <td>
+                        <div class="receipt-item-name">${esc(it.name)}</div>
+                        <div class="receipt-item-sub">
+                          <span>${esc(it.variant || it.weight || "")}</span>
+                          ${it.promoLabel ? `<span class="receipt-item-promo">${esc(it.promoLabel)}</span>` : ""}
+                        </div>
+                      </td>
+                      <td class="num tabular">${it.qty}</td>
+                      <td class="num tabular">
+                        ${hasItemPromo ? `<span class="receipt-price-old">${fmtPrice(it.originalPrice)}</span>` : ""}
+                        <span>${fmtPrice(it.price)}</span>
+                      </td>
+                      <td class="num tabular receipt-item-total">${fmtPrice(it.lineTotal)}</td>
+                    </tr>`;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="receipt-bottom-grid">
+          <div class="receipt-payment-box">
+            <div class="receipt-payment-head">
+              <img src="assets/images/logo-wave.png" alt="Logo Wave" class="receipt-wave-icon" />
+              <div>
+                <span class="receipt-meta-label">Mode de paiement</span>
+                <strong>Wave Business</strong>
+              </div>
+            </div>
+            <div class="receipt-payment-detail">
+              <div><span>Bénéficiaire :</span> <strong>${esc(wave.merchantName || brand.name || "Cajou Passion")}</strong></div>
+              ${displayWavePhone ? `<div><span>Numéro :</span> <strong class="tabular">${esc(displayWavePhone)}</strong></div>` : ""}
+              ${hasTxRef ? `<div><span>Réf. Wave :</span> <strong class="tabular">${esc(order.waveTxRef)}</strong></div>` : ""}
+              <div><span>Articles :</span> <strong class="tabular">${totalQty} article${totalQty > 1 ? "s" : ""}</strong></div>
+            </div>
+          </div>
+
+          <div class="receipt-totals-box">
+            <div class="receipt-total-row">
+              <span>Sous-total produits</span>
+              <strong class="tabular">${fmtPrice(order.subtotal)}</strong>
+            </div>
+            ${order.discountTotal > 0 ? `<div class="receipt-total-row is-promo"><span>Remise promotionnelle</span><strong class="tabular">-${fmtPrice(order.discountTotal)}</strong></div>` : ""}
+            ${order.couponCode && order.couponDiscount > 0 ? `<div class="receipt-total-row is-coupon"><span>Code promo (${esc(order.couponCode)})</span><strong class="tabular">-${fmtPrice(order.couponDiscount)}</strong></div>` : ""}
+            <div class="receipt-total-row">
+              <span>Frais de livraison</span>
+              <strong class="tabular">${Number(order.deliveryFee) === 0 ? "Gratuit" : fmtPrice(order.deliveryFee)}</strong>
+            </div>
+            <div class="receipt-grand-total">
+              <span>Total net à payer</span>
+              <strong class="tabular">${fmtPrice(order.total)}</strong>
+            </div>
+          </div>
+        </div>
+
+        <footer class="receipt-footer">
+          <p class="receipt-thanks">Merci pour votre confiance et bonne dégustation !</p>
+          <p class="receipt-origin-sign">Produits authentiques issus de <strong>La Maison du Cajou</strong> — <em>L'Art des Saveurs Africaines</em></p>
+          ${contactParts.length ? `<p class="receipt-contact">${contactParts.map((c) => esc(c)).join(" • ")}</p>` : ""}
+        </footer>
+      </article>
+    `;
+  }
+
+  function printAdminReceipt(order) {
+    const area = document.getElementById("adminReceiptPrintArea");
+    if (!area || !order) return;
+    area.innerHTML = buildAdminReceiptHtml(order);
+    window.print();
+  }
+
   function renderOrders(el) {
     const f = state.orderStatusFilter;
     const rows = state.orders.filter((o) => f === "all" || o.orderStatus === f);
@@ -1617,7 +1800,16 @@
                                <option value="annulee" ${o.orderStatus === "annulee" ? "selected" : ""}>Annulée</option>
                              </select>
                            </td>
-                           <td><button type="button" class="btn btn-outline btn-sm" data-view-ord="${esc(o.ref)}">Voir</button></td>
+                           <td>
+                             <div class="ord-actions">
+                               <button type="button" class="btn btn-outline btn-sm" data-view-ord="${esc(o.ref)}">Voir</button>
+                               ${
+                                 buildOrderStatusWaUrl(o)
+                                   ? `<a href="${buildOrderStatusWaUrl(o)}" target="_blank" rel="noopener" class="btn btn-wa btn-sm" title="Notifier le client sur WhatsApp selon le statut actuel">WA</a>`
+                                   : ""
+                               }
+                             </div>
+                           </td>
                          </tr>`
                        )
                        .join("")}
@@ -1638,8 +1830,14 @@
       sel.addEventListener("change", async () => {
         try {
           await Store.updateOrderStatus(sel.dataset.paySel, { paymentStatus: sel.value });
+          if (sel.value === "paye") {
+            const ord = state.orders.find((o) => (o.id || o.ref) === sel.dataset.paySel || o.ref === sel.dataset.paySel);
+            if (ord && !ord.stockDecremented) {
+              await Store.decrementOrderStock(ord);
+            }
+          }
           await refreshData();
-          toast("Paiement mis à jour");
+          toast(sel.value === "paye" ? "Paiement confirmé & stock vérifié ✓" : "Paiement mis à jour");
         } catch (err) {
           toast("Erreur : " + err.message);
         }
@@ -1651,7 +1849,8 @@
         try {
           await Store.updateOrderStatus(sel.dataset.ordSel, { orderStatus: sel.value });
           await refreshData();
-          toast("Statut mis à jour");
+          renderOrders(el);
+          toast("Statut mis à jour — message WhatsApp prêt ✓");
         } catch (err) {
           toast("Erreur : " + err.message);
         }
@@ -1662,6 +1861,7 @@
       btn.addEventListener("click", () => {
         const o = state.orders.find((x) => x.ref === btn.dataset.viewOrd);
         if (!o) return;
+        const waStatusUrl = buildOrderStatusWaUrl(o);
         openEditorModal(
           `Commande ${o.ref}`,
           `
@@ -1681,10 +1881,19 @@
             <hr style="border:none;border-top:1px dashed var(--border-strong);margin:0.5rem 0;" />
             ${o.discountTotal > 0 ? `<div style="display:flex;justify-content:space-between;color:var(--red);"><span>Remise promo</span><strong>-${fmtPrice(o.discountTotal)}</strong></div>` : ""}
             ${o.couponCode && o.couponDiscount > 0 ? `<div style="display:flex;justify-content:space-between;color:var(--green);"><span>Code promo (${esc(o.couponCode)})</span><strong>-${fmtPrice(o.couponDiscount)}</strong></div>` : ""}
-            <div style="display:flex;justify-content:space-between;"><span>Livraison</span><strong>${fmtPrice(o.deliveryFee)}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>Livraison</span><strong>${Number(o.deliveryFee) === 0 ? "Gratuit" : fmtPrice(o.deliveryFee)}</strong></div>
             <div style="display:flex;justify-content:space-between;font-size:1.1rem;"><strong>Total</strong><strong class="tabular">${fmtPrice(o.total)}</strong></div>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-top:0.85rem;padding-top:0.85rem;border-top:1px solid var(--border);">
+              <button type="button" class="btn btn-dark btn-sm" id="modalPrintReceiptBtn" style="flex:1;">Imprimer le reçu (double logo)</button>
+              ${
+                waStatusUrl
+                  ? `<a href="${waStatusUrl}" target="_blank" rel="noopener" class="btn btn-wa btn-sm" style="flex:1;">Notifier sur WhatsApp</a>`
+                  : ""
+              }
+            </div>
           </div>`
         );
+        document.getElementById("modalPrintReceiptBtn")?.addEventListener("click", () => printAdminReceipt(o));
       })
     );
   }
@@ -1863,6 +2072,133 @@
   }
 
   /* --------------------------------------------------------------------------
+   * 5c. Gestion des Avis Clients (Témoignages)
+   * ------------------------------------------------------------------------ */
+  function renderReviewsAdmin(el) {
+    const items = (state.data.reviews || []).map((r, i) => ({
+      id: r.id || `rev-${i + 1}`,
+      authorName: r.authorName || "",
+      city: r.city || "",
+      rating: Math.min(5, Math.max(1, Number(r.rating) || 5)),
+      comment: r.comment || "",
+      isVerified: r.isVerified !== false,
+      isActive: r.isActive !== false
+    }));
+
+    el.innerHTML = `
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>Avis clients (${items.length})</h3>
+            <p class="hint" style="margin:2px 0 0;">Ajoutez, modifiez ou masquez les témoignages affichés sur la boutique publique.</p>
+          </div>
+          <div class="toolbar">
+            <button type="button" class="btn btn-outline btn-sm" id="addReviewBtn">+ Ajouter un avis</button>
+            <button type="button" class="btn btn-primary btn-sm" id="saveReviewsBtn">Enregistrer les avis</button>
+          </div>
+        </div>
+
+        <div id="reviewsEditorList">
+          ${
+            items.length === 0
+              ? `<p style="color:var(--ink-muted);">Aucun avis client enregistré. Cliquez sur « + Ajouter un avis » pour commencer.</p>`
+              : items
+                  .map(
+                    (r, i) => `
+                <div class="review-editor-card" data-ri="${i}">
+                  <div class="faq-editor-top">
+                    <strong style="font-size:0.82rem;color:var(--ink-muted);">Avis #${i + 1}</strong>
+                    <div class="faq-order-btns">
+                      <label class="check-inline"><input type="checkbox" data-rf="isVerified" ${r.isVerified ? "checked" : ""} /> Vérifié</label>
+                      <label class="check-inline"><input type="checkbox" data-rf="isActive" ${r.isActive ? "checked" : ""} /> Visible</label>
+                      <button type="button" class="icon-btn" data-rev-up="${i}" title="Monter" ${i === 0 ? "disabled" : ""}>↑</button>
+                      <button type="button" class="icon-btn" data-rev-down="${i}" title="Descendre" ${i === items.length - 1 ? "disabled" : ""}>↓</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-rev-del="${i}">Suppr.</button>
+                    </div>
+                  </div>
+                  <div class="review-editor-grid">
+                    <input class="input" data-rf="authorName" value="${esc(r.authorName)}" placeholder="Nom du client (ex : Aya Kouassi)" />
+                    <input class="input" data-rf="city" value="${esc(r.city)}" placeholder="Ville / Quartier (ex : Cocody)" />
+                    <select class="select" data-rf="rating">
+                      <option value="5" ${r.rating === 5 ? "selected" : ""}>★★★★★ (5/5)</option>
+                      <option value="4" ${r.rating === 4 ? "selected" : ""}>★★★★☆ (4/5)</option>
+                      <option value="3" ${r.rating === 3 ? "selected" : ""}>★★★☆☆ (3/5)</option>
+                      <option value="2" ${r.rating === 2 ? "selected" : ""}>★★☆☆☆ (2/5)</option>
+                      <option value="1" ${r.rating === 1 ? "selected" : ""}>★☆☆☆☆ (1/5)</option>
+                    </select>
+                  </div>
+                  <textarea class="textarea" data-rf="comment" rows="2" placeholder="Commentaire authentique du client...">${esc(r.comment)}</textarea>
+                </div>`
+                  )
+                  .join("")
+          }
+        </div>
+      </div>
+    `;
+
+    const collectReviews = () =>
+      [...document.querySelectorAll("#reviewsEditorList .review-editor-card")].map((card, idx) => ({
+        id: items[idx]?.id || `rev-${Date.now()}-${idx}`,
+        authorName: card.querySelector('[data-rf="authorName"]').value.trim(),
+        city: card.querySelector('[data-rf="city"]').value.trim(),
+        rating: Math.min(5, Math.max(1, Number(card.querySelector('[data-rf="rating"]').value) || 5)),
+        comment: card.querySelector('[data-rf="comment"]').value.trim(),
+        isVerified: card.querySelector('[data-rf="isVerified"]').checked,
+        isActive: card.querySelector('[data-rf="isActive"]').checked
+      }));
+
+    document.getElementById("addReviewBtn")?.addEventListener("click", () => {
+      state.data.reviews = [
+        ...collectReviews(),
+        { id: `rev-${Date.now()}`, authorName: "", city: "", rating: 5, comment: "", isVerified: true, isActive: true }
+      ];
+      renderReviewsAdmin(el);
+    });
+
+    el.querySelectorAll("[data-rev-up]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const list = collectReviews();
+        const i = Number(btn.dataset.revUp);
+        if (i <= 0) return;
+        [list[i - 1], list[i]] = [list[i], list[i - 1]];
+        state.data.reviews = list;
+        renderReviewsAdmin(el);
+      })
+    );
+
+    el.querySelectorAll("[data-rev-down]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const list = collectReviews();
+        const i = Number(btn.dataset.revDown);
+        if (i >= list.length - 1) return;
+        [list[i], list[i + 1]] = [list[i + 1], list[i]];
+        state.data.reviews = list;
+        renderReviewsAdmin(el);
+      })
+    );
+
+    el.querySelectorAll("[data-rev-del]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const list = collectReviews();
+        list.splice(Number(btn.dataset.revDel), 1);
+        state.data.reviews = list;
+        renderReviewsAdmin(el);
+      })
+    );
+
+    document.getElementById("saveReviewsBtn")?.addEventListener("click", async () => {
+      try {
+        await Store.saveReviews(collectReviews());
+        await refreshData();
+        renderReviewsAdmin(el);
+        toast("Avis clients enregistrés ✓");
+      } catch (err) {
+        toast("Erreur : " + err.message);
+      }
+    });
+  }
+
+  /* --------------------------------------------------------------------------
    * 6. Contenu du site & Wave Business
    * ------------------------------------------------------------------------ */
   function renderSettings(el) {
@@ -1888,6 +2224,11 @@
             <div class="field"><label for="stEmail">Email de contact</label><input class="input" id="stEmail" value="${esc(brand.email || "")}" /></div>
             <div class="field"><label for="stLocation">Localisation</label><input class="input" id="stLocation" value="${esc(brand.location || "Côte d'Ivoire")}" /></div>
             <div class="field"><label for="stCurrency">Devise</label><input class="input" id="stCurrency" value="${esc(brand.currency || "FCFA")}" /></div>
+            <div class="field">
+              <label for="stFreeShip">Seuil livraison gratuite (FCFA — 0 = désactivé)</label>
+              <input class="input tabular" type="number" min="0" step="500" id="stFreeShip" value="${Math.max(0, Number(brand.freeDeliveryThreshold) || 0)}" placeholder="Ex : 15000" />
+              <small style="color:var(--ink-muted);font-size:0.75rem;">Affiche une jauge de progression dans le panier et offre automatiquement la livraison dès ce montant.</small>
+            </div>
           </div>
         </div>
 
@@ -2007,6 +2348,7 @@
             email: document.getElementById("stEmail").value.trim(),
             location: document.getElementById("stLocation").value.trim(),
             currency: document.getElementById("stCurrency").value.trim() || "FCFA",
+            freeDeliveryThreshold: Math.max(0, Math.round(Number(document.getElementById("stFreeShip").value) || 0)),
             facebookUrl: document.getElementById("stFacebookUrl").value.trim(),
             tiktokUrl: document.getElementById("stTiktokUrl").value.trim(),
             instagramUrl: document.getElementById("stInstagramUrl").value.trim()

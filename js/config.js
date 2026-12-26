@@ -22,6 +22,7 @@ window.CAJOU_DEFAULT_CONFIG = {
     heroLead:
       "Découvrez nos pochons kraft fraîcheur en <strong>50g</strong> et <strong>100g</strong> — Piment, Poivre, Curcuma, Torréfié &amp; Salé — ainsi que notre pâte et beurre d'amande préparés artisanalement.",
     currency: "FCFA",
+    freeDeliveryThreshold: 15000, // Livraison offerte dès ce montant (0 = désactivé, configurable dans admin.html → Site & Wave)
     whatsappNumber: "2250700000000", // Numéro par défaut (à remplacer par votre vrai numéro dans admin.html → Site & Wave)
     whatsappMessage: "Bonjour Cajou Passion ! Je souhaite avoir des informations sur vos produits et passer commande.",
     displayPhone: "+225 07 00 00 00 00",
@@ -304,6 +305,39 @@ window.CAJOU_DEFAULT_CONFIG = {
       a: "Nos pochons kraft refermables par zip préservent tout le croquant jusqu'à 6 mois à l'abri de la chaleur et de l'humidité. Les pots de pâte et beurre se conservent à température ambiante (remuez naturellement avant usage).",
       isActive: true,
       sortOrder: 5
+    }
+  ],
+
+  reviews: [
+    {
+      id: "rev-cocody",
+      authorName: "Aya Kouassi",
+      city: "Abidjan — Cocody",
+      rating: 5,
+      comment: "Le cajou au piment est devenu indispensable à nos apéros ! Les pochons kraft gardent vraiment le croquant et le paiement Wave est ultra rapide.",
+      isVerified: true,
+      isActive: true,
+      sortOrder: 1
+    },
+    {
+      id: "rev-bouake",
+      authorName: "Jean-Marc Bamba",
+      city: "Bouaké",
+      rating: 5,
+      comment: "J'ai commandé la Box Découverte 5 Saveurs pour goûter : coup de cœur pour le curcuma et le torréfié. Livraison reçue en 48h bien emballée.",
+      isVerified: true,
+      isActive: true,
+      sortOrder: 2
+    },
+    {
+      id: "rev-yakro",
+      authorName: "Mariam Diabaté",
+      city: "Yamoussoukro",
+      rating: 5,
+      comment: "Le beurre d'amande de cajou est super onctueux et 100% naturel, mes enfants l'adorent au petit-déjeuner sur du pain chaud !",
+      isVerified: true,
+      isActive: true,
+      sortOrder: 3
     }
   ]
 };
