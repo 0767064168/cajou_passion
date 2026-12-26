@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="css/admin.css?v=19" />
+  <link rel="stylesheet" href="css/admin.css?v=20" />
 </head>
 <body>
 
@@ -39,6 +39,9 @@
         </div>
         <div class="auth-error" id="authError" role="alert"></div>
         <button type="submit" class="btn btn-primary btn-block" id="loginSubmitBtn">Se connecter avec Supabase</button>
+        <button type="button" id="forgotPasswordBtn" style="background:none;border:none;color:var(--orange-dark,#C44703);font-size:0.8rem;font-weight:700;cursor:pointer;margin-top:0.15rem;text-decoration:underline;align-self:center;">
+          Mot de passe oublié ?
+        </button>
       </form>
 
       <div class="auth-divider"><span>ou tester dès maintenant</span></div>
@@ -100,6 +103,7 @@
         <button type="button" class="nav-item" data-view="reviews">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           Avis clients
+          <span class="nav-pill" id="reviewsPendingPill" hidden>0</span>
         </button>
         <button type="button" class="nav-item" data-view="faq">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -156,8 +160,8 @@
   <!-- Supabase SDK + Shared Modules -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-config.js"></script>
-  <script src="js/config.js?v=19"></script>
-  <script src="js/store-service.js?v=19"></script>
-  <script src="js/admin.js?v=19"></script>
+  <script src="js/config.js?v=20"></script>
+  <script src="js/store-service.js?v=20"></script>
+  <script src="js/admin.js?v=20"></script>
 </body>
 </html>

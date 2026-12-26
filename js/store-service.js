@@ -23,6 +23,44 @@
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "") || `item-${Date.now()}`;
 
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  // Autorise uniquement <em>, <strong>, <br> pour les titres Hero (bloque tout script / attribut XSS)
+  function sanitizeRichText(raw = "") {
+    const escaped = String(raw)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+    return escaped
+      .replace(/&lt;(\/?)(em|strong)&gt;/gi, "<$1$2>")
+      .replace(/&lt;br\s*\/?&gt;/gi, "<br />");
+  }
+
+  function isSafeUrl(raw = "") {
+    const val = String(raw || "").trim();
+    if (!val) return false;
+    if (/^https?:\/\//i.test(val)) return true;
+    if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(val)) return true;
+    if (/^(assets\/|\.?\/|#)/i.test(val)) return true;
+    return false;
+  }
+
+  function generateSecureOrderRef() {
+    const year = new Date().getFullYear();
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let suffix = "";
+    const bytes = new Uint8Array(6);
+    if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < 6; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    for (let i = 0; i < 6; i++) suffix += alphabet[bytes[i] % alphabet.length];
+    return `CP-${year}-${suffix}`;
+  }
+
   /* --------------------------------------------------------------------------
    * Initialisation Supabase Client
    * ------------------------------------------------------------------------ */
@@ -618,89 +656,148 @@
     return true;
   }
 
-  async function createOrder(order) {
-    let sbInserted = false;
+  async function restoreOrderStock(orderOrRef) {
+    const ref = typeof orderOrRef === "string" ? orderOrRef.trim() : String(orderOrRef?.ref || "").trim();
+    if (!ref) return false;
     if (client) {
-      const { error } = await client.from("orders").insert({
-        order_ref: order.ref,
-        customer_name: order.customer.name,
-        customer_phone: order.customer.phone,
-        zone_id: order.zone.id || null,
-        zone_label: order.zone.label || "",
-        delivery_address: order.customer.address,
-        delivery_note: order.customer.note || "",
-        items: order.items,
-        subtotal: Math.round(order.subtotal),
-        discount_total: Math.round(order.discountTotal || 0),
-        coupon_code: order.couponCode || "",
-        coupon_discount: Math.round(order.couponDiscount || 0),
-        delivery_fee: Math.round(order.deliveryFee || 0),
-        total: Math.round(order.total),
-        wave_tx_ref: order.waveTxRef || "",
-        payment_status: order.paymentStatus || "en_attente",
-        order_status: "nouvelle"
-      });
-      if (error) {
-        console.warn("Erreur insertion commande Supabase :", error);
-      } else {
-        sbInserted = true;
-        if (order.couponCode) {
-          await client.rpc("increment_coupon_use", { p_code: order.couponCode });
+      const { data, error } = await client.rpc("restore_order_stock", { p_ref: ref });
+      if (error) throw error;
+      return Boolean(data);
+    }
+
+    const orders = readLocalOrders();
+    const oIdx = orders.findIndex((o) => String(o.ref || "").toUpperCase() === ref.toUpperCase());
+    const targetOrder = oIdx !== -1 ? orders[oIdx] : (typeof orderOrRef === "object" ? orderOrRef : null);
+    if (!targetOrder || !targetOrder.stockDecremented) return false;
+
+    const store = readLocalStore();
+    let changed = false;
+    (targetOrder.items || []).forEach((it) => {
+      const qty = Math.max(0, Number(it.qty) || 0);
+      if (!qty) return;
+      for (const p of store.products || []) {
+        const v = (p.variants || []).find(
+          (vr) =>
+            (it.variantId && vr.id === it.variantId) ||
+            (!it.variantId && p.name === it.name && vr.label === it.variant)
+        );
+        if (v && v.stockQty !== null && v.stockQty !== undefined) {
+          v.stockQty = Math.max(0, Number(v.stockQty) + qty);
+          v.inStock = true;
+          changed = true;
+          break;
         }
-        await decrementOrderStock(order.ref);
       }
-    } else if (order.couponCode) {
+    });
+    if (changed) writeLocalStore(store);
+
+    if (oIdx !== -1) {
+      orders[oIdx] = { ...orders[oIdx], stockDecremented: false };
+      writeLocalOrders(orders);
+    }
+    return true;
+  }
+
+  async function createOrder(order) {
+    if (client) {
+      // Passe exclusivement par la RPC sécurisée (recalcul serveur des prix, promos, coupon, livraison & stock)
+      const payload = {
+        customer: {
+          name: order.customer?.name || "",
+          phone: order.customer?.phone || "",
+          address: order.customer?.address || "",
+          note: order.customer?.note || ""
+        },
+        zoneId: order.zone?.id || "",
+        couponCode: order.couponCode || "",
+        waveTxRef: order.waveTxRef || "",
+        items: (order.items || []).map((it) => ({
+          variantId: it.variantId || "",
+          qty: Number(it.qty) || 0
+        }))
+      };
+      const { data, error } = await client.rpc("create_order_secure", { p_payload: payload });
+      if (error || !data) {
+        const msg = error?.message || "Impossible d'enregistrer votre commande sur le serveur.";
+        throw new Error(msg);
+      }
+      const savedOrder = {
+        ...order,
+        ...data,
+        zone: data.zone || order.zone,
+        customer: data.customer || order.customer
+      };
+      const history = readLocalOrders();
+      history.unshift(savedOrder);
+      writeLocalOrders(history);
+      return savedOrder;
+    }
+
+    // Mode aperçu local : vérifie & décrémente le stock + consomme le coupon localement
+    const localOrder = {
+      ...order,
+      ref: order.ref && String(order.ref).length >= 10 ? order.ref : generateSecureOrderRef(),
+      paymentStatus: "en_attente",
+      orderStatus: "nouvelle",
+      stockDecremented: false
+    };
+    if (localOrder.couponCode) {
       const store = readLocalStore();
       const cIdx = (store.coupons || []).findIndex(
-        (c) => String(c.code || "").toUpperCase() === String(order.couponCode).toUpperCase()
+        (c) => String(c.code || "").toUpperCase() === String(localOrder.couponCode).toUpperCase()
       );
       if (cIdx !== -1) {
         store.coupons[cIdx].usesCount = (Number(store.coupons[cIdx].usesCount) || 0) + 1;
         writeLocalStore(store);
       }
     }
-    // Conserve toujours une trace locale
     const history = readLocalOrders();
-    history.unshift({
-      ...order,
-      paymentStatus: order.paymentStatus || "en_attente",
-      orderStatus: "nouvelle",
-      stockDecremented: sbInserted ? true : false
-    });
+    history.unshift(localOrder);
     writeLocalOrders(history);
-    if (!client) {
-      await decrementOrderStock(order.ref);
-    }
-    return order;
+    await decrementOrderStock(localOrder.ref);
+    return localOrder;
   }
 
-  async function listOrders() {
+  async function listOrders({ maxRows = 2000 } = {}) {
     if (client) {
-      const { data, error } = await client
-        .from("orders")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      return (data || []).map(mapOrderFromDb);
+      const pageSize = 500;
+      const all = [];
+      let from = 0;
+      while (all.length < maxRows) {
+        const to = from + pageSize - 1;
+        const { data, error } = await client
+          .from("orders")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .range(from, to);
+        if (error) throw error;
+        const batch = data || [];
+        all.push(...batch.map(mapOrderFromDb));
+        if (batch.length < pageSize) break;
+        from += pageSize;
+      }
+      return all.slice(0, maxRows);
     }
     return readLocalOrders();
   }
 
   async function updateOrderStatus(orderRefOrId, patch) {
+    const key = String(orderRefOrId || "").trim();
+    if (!key) throw new Error("Identifiant de commande manquant.");
     if (client) {
       const dbPatch = {};
       if (patch.orderStatus) dbPatch.order_status = patch.orderStatus;
       if (patch.paymentStatus) dbPatch.payment_status = patch.paymentStatus;
+      const col = UUID_RE.test(key) ? "id" : "order_ref";
       const { error } = await client
         .from("orders")
         .update(dbPatch)
-        .or(`id.eq.${orderRefOrId},order_ref.eq.${orderRefOrId}`);
+        .eq(col, key);
       if (error) throw error;
       return;
     }
     const orders = readLocalOrders();
-    const idx = orders.findIndex((o) => o.id === orderRefOrId || o.ref === orderRefOrId);
+    const idx = orders.findIndex((o) => o.id === key || o.ref === key);
     if (idx !== -1) {
       orders[idx] = { ...orders[idx], ...patch };
       writeLocalOrders(orders);
@@ -799,6 +896,18 @@
   async function signOut() {
     localStorage.removeItem(LOCAL_KEYS.demoSession);
     if (client) await client.auth.signOut();
+  }
+
+  async function requestPasswordReset(email) {
+    if (!client) throw new Error("Supabase n'est pas encore configuré dans js/supabase-config.js");
+    const cleanEmail = String(email || "").trim();
+    if (!cleanEmail) throw new Error("Veuillez saisir votre email administrateur.");
+    const redirectTo =
+      typeof window !== "undefined" && window.location
+        ? `${window.location.origin}${window.location.pathname}`
+        : undefined;
+    const { error } = await client.auth.resetPasswordForEmail(cleanEmail, redirectTo ? { redirectTo } : undefined);
+    if (error) throw error;
   }
 
   /* --------------------------------------------------------------------------
@@ -1233,19 +1342,61 @@
     return cleaned;
   }
 
+  async function submitPublicReview(review) {
+    const authorName = String(review?.authorName || "").trim().slice(0, 80);
+    const city = String(review?.city || "").trim().slice(0, 80);
+    const rating = Math.min(5, Math.max(1, Math.round(Number(review?.rating) || 5)));
+    const comment = String(review?.comment || "").trim().slice(0, 600);
+    if (authorName.length < 2 || comment.length < 8) {
+      throw new Error("Veuillez indiquer votre nom et un avis d'au moins 8 caractères.");
+    }
+
+    if (client) {
+      const { data, error } = await client.rpc("submit_customer_review", {
+        p_author_name: authorName,
+        p_city: city,
+        p_rating: rating,
+        p_comment: comment
+      });
+      if (error) throw error;
+      return data;
+    }
+
+    const store = readLocalStore();
+    store.reviews = Array.isArray(store.reviews) ? store.reviews : [];
+    const newId = `rev-${Date.now()}`;
+    store.reviews.push({
+      id: newId,
+      authorName,
+      city,
+      rating,
+      comment,
+      isVerified: false,
+      isActive: false, // En attente de modération admin
+      sortOrder: store.reviews.length + 1
+    });
+    writeLocalStore(store);
+    return newId;
+  }
+
   window.CajouStore = {
     isSupabaseConfigured,
     client,
     slugify,
+    sanitizeRichText,
+    isSafeUrl,
+    generateSecureOrderRef,
     loadStoreData,
     createOrder,
     decrementOrderStock,
+    restoreOrderStock,
     listOrders,
     updateOrderStatus,
     updateOrderWaveRef,
     trackOrder,
     getSession,
     signIn,
+    requestPasswordReset,
     enterLocalDemo,
     signOut,
     saveProduct,
@@ -1257,6 +1408,7 @@
     deleteCoupon,
     saveFaqItems,
     saveReviews,
+    submitPublicReview,
     saveDeliveryZones,
     saveSettings,
     // Promo & Coupon Engine

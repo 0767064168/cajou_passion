@@ -260,7 +260,7 @@ create trigger trg_coupons_updated
 before update on public.coupon_codes
 for each row execute function public.set_updated_at();
 
--- Fonction atomique pour incrémenter l'utilisation d'un code promo à la commande
+-- Fonction interne / admin : incrémentation d'un code promo (révoquée pour les visiteurs anonymes)
 create or replace function public.increment_coupon_use(p_code text)
 returns void
 language plpgsql
@@ -268,6 +268,9 @@ security definer
 set search_path = public
 as $$
 begin
+  if not public.is_admin() then
+    raise exception 'Accès refusé';
+  end if;
   update public.coupon_codes
   set uses_count = uses_count + 1
   where upper(code) = upper(trim(p_code))
@@ -275,6 +278,259 @@ begin
     and (max_uses is null or uses_count < max_uses);
 end;
 $$;
+
+revoke execute on function public.increment_coupon_use(text) from public, anon;
+grant execute on function public.increment_coupon_use(text) to authenticated;
+
+-- Création atomique & sécurisée d'une commande (recalcule prix, promos, coupon, livraison & stock côté serveur)
+create or replace function public.create_order_secure(p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_name text := left(trim(coalesce(p_payload->'customer'->>'name', '')), 120);
+  v_phone text := left(trim(coalesce(p_payload->'customer'->>'phone', '')), 40);
+  v_address text := left(trim(coalesce(p_payload->'customer'->>'address', '')), 300);
+  v_note text := left(trim(coalesce(p_payload->'customer'->>'note', '')), 300);
+  v_zone_id text := trim(coalesce(p_payload->>'zoneId', ''));
+  v_coupon_raw text := upper(trim(coalesce(p_payload->>'couponCode', '')));
+  v_wave_tx text := left(trim(coalesce(p_payload->>'waveTxRef', '')), 80);
+  v_items_in jsonb := coalesce(p_payload->'items', '[]'::jsonb);
+  v_items_out jsonb := '[]'::jsonb;
+  v_item jsonb;
+  v_variant_id text;
+  v_qty integer;
+  v_prod record;
+  v_var record;
+  v_promo record;
+  v_best_savings integer;
+  v_best_label text;
+  v_calc_savings integer;
+  v_unit_price integer;
+  v_orig_subtotal integer := 0;
+  v_discount_total integer := 0;
+  v_after_promo_subtotal integer := 0;
+  v_coupon record;
+  v_coupon_code text := '';
+  v_coupon_discount integer := 0;
+  v_zone record;
+  v_free_threshold integer := 0;
+  v_delivery_fee integer := 0;
+  v_total integer := 0;
+  v_alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  v_bytes bytea;
+  v_code_suffix text;
+  v_ref text;
+  v_inserted public.orders%rowtype;
+  i integer;
+  v_try integer := 0;
+begin
+  if length(v_name) < 2 or length(v_phone) < 6 or length(v_address) < 3 then
+    raise exception 'Informations client incomplètes (nom, téléphone, adresse requis).';
+  end if;
+
+  if jsonb_typeof(v_items_in) <> 'array' or jsonb_array_length(v_items_in) = 0 then
+    raise exception 'Le panier est vide.';
+  end if;
+
+  if jsonb_array_length(v_items_in) > 40 then
+    raise exception 'Trop d''articles dans la commande.';
+  end if;
+
+  for v_item in select * from jsonb_array_elements(v_items_in)
+  loop
+    v_variant_id := trim(coalesce(v_item->>'variantId', ''));
+    v_qty := coalesce((v_item->>'qty')::integer, 0);
+    if v_variant_id = '' or v_qty < 1 or v_qty > 99 then
+      raise exception 'Article ou quantité invalide.';
+    end if;
+
+    select * into v_var
+    from public.product_variants
+    where id = v_variant_id
+    for update;
+
+    if not found then
+      raise exception 'Produit introuvable (%).', v_variant_id;
+    end if;
+
+    select * into v_prod
+    from public.products
+    where id = v_var.product_id and is_active = true;
+
+    if not found then
+      raise exception 'Ce produit n''est plus disponible.';
+    end if;
+
+    if not v_var.in_stock or (v_var.stock_qty is not null and v_var.stock_qty < v_qty) then
+      raise exception 'Stock insuffisant pour % (%).', v_prod.name, v_var.label;
+    end if;
+
+    -- Meilleure promotion active pour cette variante
+    v_best_savings := 0;
+    v_best_label := '';
+    if v_var.price > 0 then
+      for v_promo in
+        select * from public.promotions
+        where is_active = true
+          and starts_at <= now()
+          and ends_at >= now()
+          and (
+            scope = 'all'
+            or (scope = 'category' and target_value = v_prod.category)
+            or (scope = 'product' and target_value = v_prod.id)
+            or (scope = 'variant' and target_value = v_var.id)
+          )
+      loop
+        if v_promo.discount_type = 'percent' then
+          v_calc_savings := round(v_var.price * least(90, greatest(0, v_promo.discount_value)) / 100.0);
+        else
+          v_calc_savings := least(v_var.price, greatest(0, v_promo.discount_value));
+        end if;
+        if v_calc_savings > v_best_savings then
+          v_best_savings := v_calc_savings;
+          v_best_label := case
+            when v_promo.discount_type = 'percent' then '-' || v_promo.discount_value::text || '%'
+            else '-' || v_promo.discount_value::text || ' FCFA'
+          end;
+        end if;
+      end loop;
+    end if;
+
+    v_unit_price := greatest(0, v_var.price - v_best_savings);
+    v_orig_subtotal := v_orig_subtotal + (v_var.price * v_qty);
+    v_discount_total := v_discount_total + (v_best_savings * v_qty);
+    v_after_promo_subtotal := v_after_promo_subtotal + (v_unit_price * v_qty);
+
+    v_items_out := v_items_out || jsonb_build_array(
+      jsonb_build_object(
+        'variantId', v_var.id,
+        'name', v_prod.name,
+        'variant', v_var.label,
+        'weight', v_var.weight,
+        'originalPrice', v_var.price,
+        'price', v_unit_price,
+        'promoLabel', v_best_label,
+        'qty', v_qty,
+        'lineTotal', v_unit_price * v_qty
+      )
+    );
+
+    -- Décrémentation atomique immédiate du stock
+    if v_var.stock_qty is not null then
+      update public.product_variants
+      set stock_qty = greatest(0, stock_qty - v_qty),
+          in_stock = case when stock_qty - v_qty <= 0 then false else in_stock end
+      where id = v_var.id;
+    end if;
+  end loop;
+
+  -- Code promo éventuel vérifié & consommé atomiquement
+  if v_coupon_raw <> '' then
+    select * into v_coupon
+    from public.coupon_codes
+    where upper(code) = v_coupon_raw
+      and is_active = true
+      and starts_at <= now()
+      and ends_at >= now()
+    for update;
+
+    if found
+       and v_after_promo_subtotal >= v_coupon.min_order_amount
+       and (v_coupon.max_uses is null or v_coupon.uses_count < v_coupon.max_uses) then
+      if v_coupon.discount_type = 'percent' then
+        v_coupon_discount := round(v_after_promo_subtotal * least(90, greatest(0, v_coupon.discount_value)) / 100.0);
+      else
+        v_coupon_discount := least(v_after_promo_subtotal, greatest(0, v_coupon.discount_value));
+      end if;
+      v_coupon_code := upper(v_coupon.code);
+      update public.coupon_codes set uses_count = uses_count + 1 where id = v_coupon.id;
+    else
+      raise exception 'Le code promo saisi n''est plus valide.';
+    end if;
+  end if;
+
+  -- Zone de livraison & seuil de gratuité
+  select * into v_zone
+  from public.delivery_zones
+  where id = v_zone_id and is_active = true;
+
+  if not found then
+    raise exception 'Zone de livraison invalide.';
+  end if;
+
+  select coalesce(free_delivery_threshold, 0) into v_free_threshold
+  from public.site_settings
+  where id = 'default';
+
+  if v_free_threshold > 0 and (v_after_promo_subtotal - v_coupon_discount) >= v_free_threshold then
+    v_delivery_fee := 0;
+  else
+    v_delivery_fee := greatest(0, v_zone.fee);
+  end if;
+
+  v_total := greatest(0, v_after_promo_subtotal - v_coupon_discount) + v_delivery_fee;
+
+  -- Référence alphanumérique non devinable (6 caractères = > 1 milliard de combinaisons)
+  loop
+    v_try := v_try + 1;
+    v_bytes := gen_random_bytes(6);
+    v_code_suffix := '';
+    for i in 0..5 loop
+      v_code_suffix := v_code_suffix || substr(v_alphabet, (get_byte(v_bytes, i) % length(v_alphabet)) + 1, 1);
+    end loop;
+    v_ref := 'CP-' || to_char(now(), 'YYYY') || '-' || v_code_suffix;
+    exit when not exists (select 1 from public.orders where order_ref = v_ref) or v_try >= 8;
+  end loop;
+
+  insert into public.orders (
+    order_ref, customer_name, customer_phone, zone_id, zone_label,
+    delivery_address, delivery_note, items, subtotal, discount_total,
+    coupon_code, coupon_discount, delivery_fee, total, wave_tx_ref,
+    payment_status, order_status, stock_decremented
+  ) values (
+    v_ref, v_name, v_phone, v_zone.id, v_zone.label,
+    v_address, v_note, v_items_out,
+    case when v_discount_total > 0 then v_orig_subtotal else v_after_promo_subtotal end,
+    v_discount_total, v_coupon_code, v_coupon_discount, v_delivery_fee, v_total,
+    v_wave_tx, 'en_attente', 'nouvelle', true
+  )
+  returning * into v_inserted;
+
+  return jsonb_build_object(
+    'id', v_inserted.id,
+    'ref', v_inserted.order_ref,
+    'createdAt', v_inserted.created_at,
+    'customer', jsonb_build_object(
+      'name', v_inserted.customer_name,
+      'phone', v_inserted.customer_phone,
+      'address', v_inserted.delivery_address,
+      'note', v_inserted.delivery_note
+    ),
+    'zone', jsonb_build_object(
+      'id', v_zone.id,
+      'label', v_zone.label,
+      'fee', v_zone.fee,
+      'delay', v_zone.delay
+    ),
+    'items', v_inserted.items,
+    'subtotal', v_inserted.subtotal,
+    'discountTotal', v_inserted.discount_total,
+    'couponCode', v_inserted.coupon_code,
+    'couponDiscount', v_inserted.coupon_discount,
+    'deliveryFee', v_inserted.delivery_fee,
+    'total', v_inserted.total,
+    'waveTxRef', v_inserted.wave_tx_ref,
+    'paymentStatus', v_inserted.payment_status,
+    'orderStatus', v_inserted.order_status,
+    'stockDecremented', v_inserted.stock_decremented
+  );
+end;
+$$;
+
+grant execute on function public.create_order_secure(jsonb) to anon, authenticated;
 
 -- Permet au client d'ajouter sa référence de paiement Wave juste après avoir scanné le QR code
 create or replace function public.set_order_wave_ref(p_ref text, p_tx_ref text)
@@ -284,12 +540,12 @@ security definer
 set search_path = public
 as $$
 begin
-  if length(trim(coalesce(p_tx_ref, ''))) = 0 then
+  if length(trim(coalesce(p_ref, ''))) < 8 or length(trim(coalesce(p_tx_ref, ''))) = 0 then
     return;
   end if;
   update public.orders
   set wave_tx_ref = left(trim(p_tx_ref), 80)
-  where order_ref = trim(p_ref)
+  where upper(order_ref) = upper(trim(p_ref))
     and payment_status = 'en_attente'
     and coalesce(wave_tx_ref, '') = '';
 end;
@@ -304,10 +560,15 @@ set search_path = public
 as $$
 declare
   v_row public.orders%rowtype;
+  v_clean text := upper(trim(coalesce(p_ref, '')));
 begin
+  if length(v_clean) < 8 then
+    return null;
+  end if;
+
   select * into v_row
   from public.orders
-  where upper(order_ref) = upper(trim(coalesce(p_ref, '')))
+  where upper(order_ref) = v_clean
   limit 1;
 
   if not found then
@@ -364,7 +625,39 @@ create table if not exists public.customer_reviews (
   created_at timestamptz not null default now()
 );
 
--- Décrémentation atomique et idempotente du stock à la commande / confirmation de paiement
+-- Soumission publique d'un avis client (en attente de modération admin : is_active = false)
+create or replace function public.submit_customer_review(
+  p_author_name text,
+  p_city text,
+  p_rating integer,
+  p_comment text
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_author text := left(trim(coalesce(p_author_name, '')), 80);
+  v_city text := left(trim(coalesce(p_city, '')), 80);
+  v_comment text := left(trim(coalesce(p_comment, '')), 600);
+  v_rating integer := least(5, greatest(1, coalesce(p_rating, 5)));
+  v_id text := 'rev-' || encode(gen_random_bytes(5), 'hex');
+begin
+  if length(v_author) < 2 or length(v_comment) < 8 then
+    raise exception 'Veuillez renseigner votre nom et un avis d''au moins 8 caractères.';
+  end if;
+
+  insert into public.customer_reviews (id, author_name, city, rating, comment, is_verified, is_active, sort_order)
+  values (v_id, v_author, v_city, v_rating, v_comment, false, false, 999);
+
+  return v_id;
+end;
+$$;
+
+grant execute on function public.submit_customer_review(text, text, integer, text) to anon, authenticated;
+
+-- Décrémentation atomique et idempotente du stock (réservée à l'administrateur)
 create or replace function public.decrement_order_stock(p_ref text)
 returns boolean
 language plpgsql
@@ -379,6 +672,10 @@ declare
   v_prod_name text;
   v_variant_label text;
 begin
+  if not public.is_admin() then
+    raise exception 'Accès refusé';
+  end if;
+
   select * into v_order
   from public.orders
   where upper(order_ref) = upper(trim(coalesce(p_ref, '')))
@@ -423,6 +720,76 @@ begin
   return true;
 end;
 $$;
+
+revoke execute on function public.decrement_order_stock(text) from public, anon;
+grant execute on function public.decrement_order_stock(text) to authenticated;
+
+-- Restitution atomique et idempotente du stock en cas d'annulation (réservée à l'administrateur)
+create or replace function public.restore_order_stock(p_ref text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order public.orders%rowtype;
+  v_item jsonb;
+  v_variant_id text;
+  v_qty integer;
+  v_prod_name text;
+  v_variant_label text;
+begin
+  if not public.is_admin() then
+    raise exception 'Accès refusé';
+  end if;
+
+  select * into v_order
+  from public.orders
+  where upper(order_ref) = upper(trim(coalesce(p_ref, '')))
+  for update;
+
+  if not found or not v_order.stock_decremented then
+    return false;
+  end if;
+
+  for v_item in select * from jsonb_array_elements(coalesce(v_order.items, '[]'::jsonb))
+  loop
+    v_variant_id := nullif(trim(coalesce(v_item->>'variantId', '')), '');
+    v_qty := greatest(0, coalesce((v_item->>'qty')::integer, 0));
+
+    if v_qty = 0 then
+      continue;
+    end if;
+
+    if v_variant_id is null then
+      v_prod_name := trim(coalesce(v_item->>'name', ''));
+      v_variant_label := trim(coalesce(v_item->>'variant', ''));
+      select pv.id into v_variant_id
+      from public.product_variants pv
+      join public.products p on p.id = pv.product_id
+      where lower(p.name) = lower(v_prod_name)
+        and lower(pv.label) = lower(v_variant_label)
+      limit 1;
+    end if;
+
+    if v_variant_id is not null then
+      update public.product_variants
+      set stock_qty = case when stock_qty is null then null else stock_qty + v_qty end,
+          in_stock = case when stock_qty is not null then true else in_stock end
+      where id = v_variant_id;
+    end if;
+  end loop;
+
+  update public.orders
+  set stock_decremented = false
+  where id = v_order.id;
+
+  return true;
+end;
+$$;
+
+revoke execute on function public.restore_order_stock(text) from public, anon;
+grant execute on function public.restore_order_stock(text) to authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 7. ROW LEVEL SECURITY (RLS)
@@ -503,11 +870,8 @@ create policy "Admin manages delivery zones"
   using (public.is_admin())
   with check (public.is_admin());
 
--- orders
+-- orders (création publique uniquement via la RPC sécurisée create_order_secure)
 drop policy if exists "Public inserts orders" on public.orders;
-create policy "Public inserts orders"
-  on public.orders for insert
-  with check (true);
 
 drop policy if exists "Admin manages orders" on public.orders;
 create policy "Admin manages orders"

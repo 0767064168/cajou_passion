@@ -40,6 +40,8 @@ if (fs.existsSync(ENV_PATH)) {
 const PORT = Number(process.env.PORT || 3000);
 const WAVE_API_KEY = process.env.WAVE_API_KEY || "";
 const WAVE_WEBHOOK_SECRET = process.env.WAVE_WEBHOOK_SECRET || "";
+const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
 const CURRENCY = process.env.WAVE_CURRENCY || "XOF";
 
@@ -48,6 +50,8 @@ const MIME_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".png": "image/png",
@@ -56,8 +60,14 @@ const MIME_TYPES = {
   ".ico": "image/x-icon"
 };
 
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin"
+};
+
 function sendJson(res, status, payload) {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...SECURITY_HEADERS });
   res.end(JSON.stringify(payload));
 }
 
@@ -104,8 +114,37 @@ async function handleWaveCheckout(req, res) {
   }
 
   const order = body?.order;
-  const amount = Math.round(Number(order?.total) || 0);
-  const clientRef = String(order?.ref || `CP-${Date.now()}`);
+  const clientRef = String(order?.ref || "").trim();
+  let amount = Math.round(Number(order?.total) || 0);
+
+  if (!clientRef) {
+    return sendJson(res, 400, { error: "Référence de commande manquante" });
+  }
+
+  // Si Supabase service_role est configuré côté serveur, lit le montant réel en base
+  if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const dbRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/orders?order_ref=eq.${encodeURIComponent(clientRef)}&select=total,payment_status`,
+        {
+          headers: {
+            apikey: SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`
+          }
+        }
+      );
+      if (dbRes.ok) {
+        const rows = await dbRes.json();
+        if (!Array.isArray(rows) || rows.length === 0) {
+          return sendJson(res, 404, { error: "Commande introuvable en base" });
+        }
+        amount = Math.round(Number(rows[0].total) || 0);
+      }
+    } catch (err) {
+      console.error("Erreur lecture commande Supabase:", err);
+      return sendJson(res, 502, { error: "Vérification du montant impossible" });
+    }
+  }
 
   if (amount <= 0) {
     return sendJson(res, 400, { error: "Montant de commande invalide" });
@@ -149,18 +188,50 @@ async function handleWaveCheckout(req, res) {
   }
 }
 
+async function markOrderPaidInSupabase(clientRef, txRef) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !clientRef) return;
+  try {
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/orders?order_ref=eq.${encodeURIComponent(clientRef)}`,
+      {
+        method: "PATCH",
+        headers: {
+          apikey: SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+          "Content-Type": "application/json",
+          Prefer: "return=minimal"
+        },
+        body: JSON.stringify({
+          payment_status: "paye",
+          wave_tx_ref: String(txRef || "").slice(0, 80)
+        })
+      }
+    );
+  } catch (err) {
+    console.error("[Wave Webhook] Erreur mise à jour Supabase:", err);
+  }
+}
+
 async function handleWaveWebhook(req, res) {
+  if (!WAVE_WEBHOOK_SECRET) {
+    return sendJson(res, 503, { error: "WAVE_WEBHOOK_SECRET non configuré sur le serveur" });
+  }
+
   const raw = await readBody(req);
   const sig = req.headers["wave-signature"];
 
-  if (WAVE_WEBHOOK_SECRET && !verifyWaveSignature(raw, sig, WAVE_WEBHOOK_SECRET)) {
+  if (!verifyWaveSignature(raw, sig, WAVE_WEBHOOK_SECRET)) {
     return sendJson(res, 401, { error: "Signature Wave invalide" });
   }
 
   try {
     const event = JSON.parse(raw);
-    console.log("[Wave Webhook]", event.type, event.data?.client_reference, event.data?.payment_status);
-    // Branchez ici votre base de données, email ou notification WhatsApp Business
+    const ref = event.data?.client_reference;
+    const status = event.data?.payment_status;
+    console.log("[Wave Webhook]", event.type, ref, status);
+    if (status === "succeeded" || event.type === "checkout.session.completed") {
+      await markOrderPaidInSupabase(ref, event.data?.transaction_id || event.data?.id || "");
+    }
   } catch {
     return sendJson(res, 400, { error: "Payload webhook invalide" });
   }
@@ -170,30 +241,46 @@ async function handleWaveWebhook(req, res) {
 
 function serveStatic(req, res, pathname) {
   const cleanPath = pathname === "/" ? "/index.html" : pathname;
-  const resolved = path.resolve(ROOT_DIR, "." + decodeURIComponent(cleanPath));
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(cleanPath);
+  } catch {
+    res.writeHead(400, SECURITY_HEADERS);
+    return res.end("Bad Request");
+  }
+  const resolved = path.resolve(ROOT_DIR, "." + decodedPath);
 
   // Protection contre path traversal
   if (!resolved.startsWith(ROOT_DIR)) {
-    res.writeHead(403);
+    res.writeHead(403, SECURITY_HEADERS);
     return res.end("Forbidden");
   }
 
-  // Interdire l'accès direct aux dossiers server/ et supabase/
+  // Interdire l'accès direct aux dossiers server/, supabase/ et fichiers cachés
   if (
     resolved.includes(path.join(ROOT_DIR, "server")) ||
-    resolved.includes(path.join(ROOT_DIR, "supabase"))
+    resolved.includes(path.join(ROOT_DIR, "supabase")) ||
+    path.basename(resolved).startsWith(".")
   ) {
-    res.writeHead(403);
+    res.writeHead(403, SECURITY_HEADERS);
     return res.end("Forbidden");
   }
 
   fs.stat(resolved, (err, stat) => {
     if (err || !stat.isFile()) {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      const notFoundPath = path.join(ROOT_DIR, "404.html");
+      if (fs.existsSync(notFoundPath)) {
+        res.writeHead(404, { "Content-Type": "text/html; charset=utf-8", ...SECURITY_HEADERS });
+        return fs.createReadStream(notFoundPath).pipe(res);
+      }
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", ...SECURITY_HEADERS });
       return res.end("Fichier introuvable");
     }
     const ext = path.extname(resolved).toLowerCase();
-    res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
+    res.writeHead(200, {
+      "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+      ...SECURITY_HEADERS
+    });
     fs.createReadStream(resolved).pipe(res);
   });
 }

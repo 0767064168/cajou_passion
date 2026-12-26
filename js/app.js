@@ -55,11 +55,10 @@
     }
   };
 
-  const generateOrderRef = () => {
-    const year = new Date().getFullYear();
-    const rand = Math.floor(1000 + Math.random() * 9000);
-    return `CP-${year}-${rand}`;
-  };
+  const generateOrderRef = () =>
+    typeof Store.generateSecureOrderRef === "function"
+      ? Store.generateSecureOrderRef()
+      : `CP-${new Date().getFullYear()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
   /* --------------------------------------------------------------------------
    * State
@@ -213,10 +212,14 @@
     if (announceText && brand.announceText) announceText.textContent = brand.announceText;
 
     const heroTitle = document.getElementById("heroTitle");
-    if (heroTitle && brand.heroTitle) heroTitle.innerHTML = brand.heroTitle;
+    if (heroTitle && brand.heroTitle) {
+      heroTitle.innerHTML = Store.sanitizeRichText ? Store.sanitizeRichText(brand.heroTitle) : escapeHtml(brand.heroTitle);
+    }
 
     const heroLead = document.getElementById("heroLead");
-    if (heroLead && brand.heroLead) heroLead.innerHTML = brand.heroLead;
+    if (heroLead && brand.heroLead) {
+      heroLead.innerHTML = Store.sanitizeRichText ? Store.sanitizeRichText(brand.heroLead) : escapeHtml(brand.heroLead);
+    }
 
     const footerPhone = document.getElementById("footerPhone");
     const footerEmail = document.getElementById("footerEmail");
@@ -1052,6 +1055,8 @@
           </div>
         </div>
 
+        <div id="checkoutErrorBanner" class="checkout-error-banner" role="alert" style="display:none;"></div>
+
         <div style="margin-top:1rem;">
           <button type="submit" class="btn btn-wave btn-block" id="submitWaveOrderBtn">
             Valider &amp; afficher le QR code Wave
@@ -1215,7 +1220,31 @@
       paymentStatus: "en_attente"
     };
 
-    await Store.createOrder(order);
+    const errBanner = document.getElementById("checkoutErrorBanner");
+    if (errBanner) {
+      errBanner.style.display = "none";
+      errBanner.textContent = "";
+    }
+
+    let savedOrder;
+    try {
+      savedOrder = await Store.createOrder(order);
+    } catch (err) {
+      if (errBanner) {
+        errBanner.style.display = "block";
+        errBanner.textContent =
+          err?.message ||
+          "Impossible d'enregistrer votre commande pour le moment. Vérifiez votre connexion puis réessayez.";
+      } else {
+        showToast("Erreur lors de l'enregistrement de la commande");
+      }
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Valider & afficher le QR code Wave";
+      }
+      return;
+    }
+
     state.appliedCoupon = null;
 
     const { wave } = state.data;
@@ -1224,18 +1253,21 @@
         const res = await fetch(wave.apiEndpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ order })
+          body: JSON.stringify({ order: savedOrder })
         });
         const data = await res.json();
         if (res.ok && data.wave_launch_url) {
-          order.waveLaunchUrl = data.wave_launch_url;
+          savedOrder.waveLaunchUrl = data.wave_launch_url;
         }
       } catch {}
     } else if (isWaveLinkReady(wave.merchantLink)) {
-      order.waveLaunchUrl = buildWaveMerchantUrl(wave.merchantLink, total, ref);
+      savedOrder.waveLaunchUrl = buildWaveMerchantUrl(wave.merchantLink, savedOrder.total, savedOrder.ref);
     }
 
-    renderOrderConfirmation(order);
+    // Rafraîchit les stocks affichés dans la boutique immédiatement
+    state.data = await Store.loadStoreData({ includeInactive: false });
+    updateUI();
+    renderOrderConfirmation(savedOrder);
   }
 
   function buildWhatsAppOrderMessage(order) {
@@ -1281,13 +1313,14 @@
       ? `https://wa.me/${waNumber}?text=${encodeURIComponent(buildWhatsAppOrderMessage(order))}`
       : "";
 
-    const hasUploadedQr = Boolean(wave.qrCodeUrl && wave.qrCodeUrl.trim());
+    const rawQrUrl = (wave.qrCodeUrl || "").trim();
+    const hasUploadedQr = Boolean(rawQrUrl && (!Store.isSafeUrl || Store.isSafeUrl(rawQrUrl)));
     const waveTargetUrl = order.waveLaunchUrl || (isWaveLinkReady(wave.merchantLink) ? wave.merchantLink : "");
     const generatedQrUrl =
       !hasUploadedQr && waveTargetUrl
         ? `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=6&data=${encodeURIComponent(waveTargetUrl)}`
         : "";
-    const displayQrUrl = hasUploadedQr ? wave.qrCodeUrl.trim() : generatedQrUrl;
+    const displayQrUrl = hasUploadedQr ? rawQrUrl : generatedQrUrl;
     const isOfficialCard = hasUploadedQr && /wave-qr-cajou-passion\.png/i.test(displayQrUrl);
     const displayWavePhone = wave.phoneNumber || brand.displayPhone || "";
 
@@ -1680,6 +1713,52 @@
     document.getElementById("mobileTrackOrderBtn")?.addEventListener("click", () => openTracker(""));
     document.getElementById("trackOrderForm")?.addEventListener("submit", handleTrackOrderSubmit);
 
+    // Public Review Submission Modal
+    document.getElementById("openReviewModalBtn")?.addEventListener("click", () => {
+      const fb = document.getElementById("publicReviewFeedback");
+      if (fb) {
+        fb.className = "coupon-feedback";
+        fb.textContent = "";
+      }
+      openModal("reviewModal");
+      setTimeout(() => document.getElementById("revName")?.focus(), 140);
+    });
+    document.getElementById("publicReviewForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("submitReviewBtn");
+      const fb = document.getElementById("publicReviewFeedback");
+      const payload = {
+        authorName: document.getElementById("revName")?.value || "",
+        city: document.getElementById("revCity")?.value || "",
+        rating: Number(document.getElementById("revRating")?.value) || 5,
+        comment: document.getElementById("revComment")?.value || ""
+      };
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Envoi en cours...";
+      }
+      try {
+        await Store.submitPublicReview(payload);
+        if (fb) {
+          fb.className = "coupon-feedback ok";
+          fb.textContent = "Merci pour votre avis ! Il sera affiché dès validation par notre équipe.";
+        }
+        e.currentTarget.reset();
+        showToast("Avis envoyé pour validation ✓");
+        setTimeout(() => closeModal("reviewModal"), 1600);
+      } catch (err) {
+        if (fb) {
+          fb.className = "coupon-feedback err";
+          fb.textContent = err?.message || "Impossible d'envoyer votre avis pour le moment.";
+        }
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Envoyer mon avis";
+        }
+      }
+    });
+
     document.getElementById("mobileMenuBtn")?.addEventListener("click", () => {
       document.getElementById("globalOverlay")?.classList.add("open");
       document.getElementById("mobileNav")?.classList.add("open");
@@ -1697,6 +1776,7 @@
         closeCartDrawer();
         closeModal("checkoutModal");
         closeModal("trackOrderModal");
+        closeModal("reviewModal");
       }
     });
 
@@ -1902,6 +1982,11 @@
     renderReviews();
     renderFaq();
     checkWaveReturnStatus();
+
+    // Enregistre le Service Worker PWA (uniquement en HTTP/HTTPS)
+    if ("serviceWorker" in navigator && /^https?:$/i.test(window.location.protocol)) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
   }
 
   document.addEventListener("DOMContentLoaded", init);

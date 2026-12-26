@@ -20,6 +20,8 @@
   <meta name="twitter:description" content="Pochons 50g &amp; 100g, pâte, beurre d'amande et coffrets découverte. Paiement QR Wave Business • Livraison partout en Côte d'Ivoire." />
   <meta name="twitter:image" content="https://cajoupassion-git-main-0767064168.vercel.app/assets/images/hero-cajou.jpg?v=2" />
   <link rel="icon" type="image/jpeg" href="assets/images/logo-cajou-passion.jpg" />
+  <link rel="apple-touch-icon" href="assets/images/logo-cajou-passion.jpg" />
+  <link rel="manifest" href="manifest.json" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -44,7 +46,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="css/styles.css?v=19" />
+  <link rel="stylesheet" href="css/styles.css?v=20" />
 </head>
 <body>
 
@@ -399,6 +401,11 @@
           <div class="reviews-summary-pill" id="reviewsSummaryPill" hidden></div>
         </div>
         <div class="reviews-grid" id="reviewsGrid"></div>
+        <div class="reviews-cta-wrap">
+          <button type="button" class="btn btn-outline" id="openReviewModalBtn">
+            Laisser un avis sur vos achats
+          </button>
+        </div>
       </div>
     </section>
 
@@ -628,14 +635,62 @@
     </div>
   </div>
 
+  <!-- Customer Review Submission Modal -->
+  <div class="modal" id="reviewModal" role="dialog" aria-modal="true" aria-labelledby="reviewModalTitle">
+    <div class="modal-backdrop" data-close-modal="reviewModal"></div>
+    <div class="modal-dialog" style="max-width:520px;">
+      <div class="modal-header">
+        <div>
+          <h2 id="reviewModalTitle">Partager votre avis</h2>
+          <div class="drawer-sub">Votre témoignage sera publié après validation par notre équipe.</div>
+        </div>
+        <button class="icon-close" type="button" data-close-modal="reviewModal" aria-label="Fermer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <form id="publicReviewForm" novalidate>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="revName">Votre prénom / nom *</label>
+              <input class="form-control" id="revName" type="text" placeholder="Ex : Aya K." maxlength="80" required />
+            </div>
+            <div class="form-group">
+              <label for="revCity">Ville / quartier</label>
+              <input class="form-control" id="revCity" type="text" placeholder="Ex : Abidjan — Marcory" maxlength="80" />
+            </div>
+            <div class="form-group full">
+              <label for="revRating">Votre note *</label>
+              <select class="form-control" id="revRating">
+                <option value="5">★★★★★ — Excellent (5/5)</option>
+                <option value="4">★★★★☆ — Très bon (4/5)</option>
+                <option value="3">★★★☆☆ — Correct (3/5)</option>
+                <option value="2">★★☆☆☆ — Moyen (2/5)</option>
+                <option value="1">★☆☆☆☆ — Déçu (1/5)</option>
+              </select>
+            </div>
+            <div class="form-group full">
+              <label for="revComment">Votre commentaire *</label>
+              <textarea class="form-control" id="revComment" rows="3" placeholder="Qu'avez-vous pensé de nos amandes, de la livraison ou du paiement Wave ?" maxlength="600" required></textarea>
+            </div>
+          </div>
+          <div id="publicReviewFeedback" class="coupon-feedback" style="margin-top:0.65rem;"></div>
+          <button type="submit" class="btn btn-primary btn-block" id="submitReviewBtn" style="margin-top:0.9rem;">
+            Envoyer mon avis
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notifications -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
   <!-- Supabase SDK + Configuration + Store Service -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-config.js"></script>
-  <script src="js/config.js?v=19"></script>
-  <script src="js/store-service.js?v=19"></script>
-  <script src="js/app.js?v=19"></script>
+  <script src="js/config.js?v=20"></script>
+  <script src="js/store-service.js?v=20"></script>
+  <script src="js/app.js?v=20"></script>
 </body>
 </html>

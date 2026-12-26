@@ -4459,3 +4459,21 @@ body.modal-open .floating-wa-btn {
     grid-template-columns: 1fr;
   }
 }
+
+.reviews-cta-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 2rem;
+}
+
+.checkout-error-banner {
+  margin-top: 0.85rem;
+  padding: 0.78rem 0.95rem;
+  border-radius: 12px;
+  background: #FDECEA;
+  border: 1.5px solid #F2B8B5;
+  color: #9A1B14;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.45;
+}

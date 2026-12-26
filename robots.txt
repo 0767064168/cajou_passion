@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /admin.html
+Disallow: /server/
+Disallow: /supabase/
+
+Sitemap: https://cajoupassion-git-main-0767064168.vercel.app/sitemap.xml

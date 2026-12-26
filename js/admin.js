@@ -114,6 +114,12 @@
       pill.textContent = String(pendingCount);
       pill.hidden = pendingCount === 0;
     }
+    const pendingReviewsCount = (state.data?.reviews || []).filter((r) => r.isActive === false).length;
+    const revPill = document.getElementById("reviewsPendingPill");
+    if (revPill) {
+      revPill.textContent = String(pendingReviewsCount);
+      revPill.hidden = pendingReviewsCount === 0;
+    }
   }
 
   /* --------------------------------------------------------------------------
@@ -1847,10 +1853,17 @@
     el.querySelectorAll("[data-ord-sel]").forEach((sel) =>
       sel.addEventListener("change", async () => {
         try {
-          await Store.updateOrderStatus(sel.dataset.ordSel, { orderStatus: sel.value });
+          const nextStatus = sel.value;
+          const ord = state.orders.find((o) => (o.id || o.ref) === sel.dataset.ordSel || o.ref === sel.dataset.ordSel);
+          await Store.updateOrderStatus(sel.dataset.ordSel, { orderStatus: nextStatus });
+          let stockMsg = "";
+          if (nextStatus === "annulee" && ord && ord.stockDecremented) {
+            const restored = await Store.restoreOrderStock(ord);
+            if (restored) stockMsg = " & stock restitué";
+          }
           await refreshData();
           renderOrders(el);
-          toast("Statut mis à jour — message WhatsApp prêt ✓");
+          toast(`Statut mis à jour${stockMsg} — message WhatsApp prêt ✓`);
         } catch (err) {
           toast("Erreur : " + err.message);
         }
@@ -2334,13 +2347,22 @@
     document.getElementById("settingsForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
+        const qrUrl = document.getElementById("stWaveQrUrl").value.trim();
+        if (qrUrl && Store.isSafeUrl && !Store.isSafeUrl(qrUrl)) {
+          toast("URL du QR code invalide (utilisez https:// ou importez une image).");
+          return;
+        }
         await Store.saveSettings(
           {
             name: document.getElementById("stName").value.trim(),
             slogan: document.getElementById("stSlogan").value.trim(),
             announceText: document.getElementById("stAnnounce").value.trim(),
-            heroTitle: document.getElementById("stHeroTitle").value.trim(),
-            heroLead: document.getElementById("stHeroLead").value.trim(),
+            heroTitle: Store.sanitizeRichText
+              ? Store.sanitizeRichText(document.getElementById("stHeroTitle").value.trim())
+              : document.getElementById("stHeroTitle").value.trim(),
+            heroLead: Store.sanitizeRichText
+              ? Store.sanitizeRichText(document.getElementById("stHeroLead").value.trim())
+              : document.getElementById("stHeroLead").value.trim(),
             description: document.getElementById("stDesc").value.trim(),
             whatsappNumber: document.getElementById("stWa").value.trim(),
             whatsappMessage: document.getElementById("stWaMsg").value.trim(),
@@ -2408,6 +2430,18 @@
 
     document.getElementById("enterDemoBtn")?.addEventListener("click", async () => {
       await enterDashboard(Store.enterLocalDemo());
+    });
+
+    document.getElementById("forgotPasswordBtn")?.addEventListener("click", async () => {
+      const errEl = document.getElementById("authError");
+      const email = document.getElementById("loginEmail")?.value.trim() || "";
+      if (errEl) errEl.textContent = "";
+      try {
+        await Store.requestPasswordReset(email);
+        toast("Lien de réinitialisation envoyé par email ✓");
+      } catch (err) {
+        if (errEl) errEl.textContent = err.message || "Impossible d'envoyer l'email.";
+      }
     });
 
     document.getElementById("logoutBtn")?.addEventListener("click", async () => {
