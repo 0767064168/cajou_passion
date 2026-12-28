@@ -17,10 +17,10 @@ window.CAJOU_DEFAULT_CONFIG = {
     description:
       "Amandes de cajou sélectionnées à la main, torréfiées avec soin en petits lots et sublimées par des épices naturelles.",
     announceText:
-      "Torréfaction artisanale en petits lots • Paiement instantané Wave Business • Livraison partout en Côte d'Ivoire",
+      "Torréfaction artisanale en petits lots • Paiement Wave, Orange Money & MTN MoMo • Livraison partout en Côte d'Ivoire",
     heroTitle: "L'amande de cajou <em>croquante</em>, sublimée au naturel.",
     heroLead:
-      "Découvrez nos pochons kraft fraîcheur en <strong>50g</strong> et <strong>100g</strong> — Piment, Poivre, Curcuma, Torréfié &amp; Salé — ainsi que notre pâte et beurre d'amande préparés artisanalement.",
+      "Découvrez nos pochons kraft fraîcheur en <strong>50g</strong> et <strong>100g</strong> — Piment, Poivre, Curcuma, Torréfié &amp; à Petit Sel — ainsi que notre pâte et beurre d'amande préparés artisanalement.",
     currency: "FCFA",
     freeDeliveryThreshold: 15000, // Livraison offerte dès ce montant (0 = désactivé, configurable dans admin.html → Site & Wave)
     whatsappNumber: "2250700000000", // Numéro par défaut (à remplacer par votre vrai numéro dans admin.html → Site & Wave)
@@ -44,6 +44,24 @@ window.CAJOU_DEFAULT_CONFIG = {
     apiEndpoint: "/api/wave/checkout",
     instructions:
       "Ouvrez votre application Wave, scannez le QR code ci-dessus et réglez le montant exact indiqué pour finaliser votre commande."
+  },
+
+  orange: {
+    enabled: true,
+    merchantName: "Cajou Passion",
+    qrCodeUrl: "assets/images/orange-qr-cajou-passion.jpg", // QR code officiel Orange Money du propriétaire (modifiable dans admin.html)
+    phoneNumber: "",
+    instructions:
+      "Ouvrez votre application Orange Money, scannez le QR code ci-dessus et réglez le montant exact indiqué pour finaliser votre commande."
+  },
+
+  mtn: {
+    enabled: true,
+    merchantName: "Cajou Passion",
+    qrCodeUrl: "", // À ajouter depuis admin.html → Site & Paiements
+    phoneNumber: "",
+    instructions:
+      "Ouvrez votre application MTN MoMo, scannez le QR code ci-dessus et réglez le montant exact indiqué pour finaliser votre commande."
   },
 
   // Zones couvrant toute la Côte d'Ivoire (tarifs & délais éditables depuis admin.html)
@@ -107,7 +125,7 @@ window.CAJOU_DEFAULT_CONFIG = {
       badge: "Signature",
       accentColor: "#3D3129",
       intensity: 2,
-      image: "assets/images/pochon-poivre.jpg?v=2",
+      image: "assets/images/pochon-poivre.jpg?v=3",
       description:
         "Une torréfaction dorée rehaussée de poivre noir fraîchement concassé : aromatique, chaleureux et irrésistible à l'apéritif.",
       ingredients: "Amandes de cajou entières, poivre noir concassé, pincée de sel marin.",
@@ -159,12 +177,12 @@ window.CAJOU_DEFAULT_CONFIG = {
     {
       id: "simple",
       category: "pochons",
-      name: "Cajou Salé",
-      shortTag: "Salé",
+      name: "Cajou à Petit Sel",
+      shortTag: "Petit sel",
       badge: "Croquant",
       accentColor: "#3E7A20",
       intensity: 0,
-      image: "assets/images/pochon-simple.jpg?v=2",
+      image: "assets/images/pochon-simple.jpg?v=3",
       description:
         "Des amandes de cajou entières finement salées pour un équilibre parfait entre douceur naturelle et croquant savoureux à l'apéritif.",
       ingredients: "Amandes de cajou entières, sel fin naturel, sans conservateur.",
@@ -223,8 +241,8 @@ window.CAJOU_DEFAULT_CONFIG = {
       intensity: 0,
       image: "assets/images/coffret-5-saveurs.jpg?v=2",
       description:
-        "Réunissez nos 5 saveurs signature (Piment, Poivre, Curcuma, Torréfié & Salé) dans un coffret découverte prêt à partager ou offrir.",
-      ingredients: "5 pochons kraft assortis : Piment, Poivre, Curcuma, Torréfié et Salé.",
+        "Réunissez nos 5 saveurs signature (Piment, Poivre, Curcuma, Torréfié & à Petit Sel) dans un coffret découverte prêt à partager ou offrir.",
+      ingredients: "5 pochons kraft assortis : Piment, Poivre, Curcuma, Torréfié et à Petit Sel.",
       isActive: true,
       sortOrder: 8,
       variants: [
@@ -273,8 +291,8 @@ window.CAJOU_DEFAULT_CONFIG = {
   faq: [
     {
       id: "faq-wave",
-      q: "Comment fonctionne le paiement par Wave ?",
-      a: "Renseignez simplement vos informations de livraison et validez votre commande : le QR code Wave Business de notre boutique s'affiche immédiatement. Il vous suffit de le scanner depuis votre application Wave pour régler le montant exact.",
+      q: "Comment fonctionne le paiement par Wave, Orange Money ou MTN MoMo ?",
+      a: "Renseignez vos informations de livraison, choisissez votre moyen de paiement (Wave Business, Orange Money ou MTN MoMo) et validez votre commande : le QR code correspondant s'affiche immédiatement pour régler le montant exact.",
       isActive: true,
       sortOrder: 1
     },

@@ -2333,6 +2333,262 @@ button {
   min-width: 0;
 }
 
+/* Multi-provider Mobile Money Picker (Wave, Orange Money, MTN MoMo) */
+.payment-logo-stack {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.payment-logo-stack .wave-logo-mark {
+  width: 40px;
+  height: 40px;
+}
+
+.payment-picker-wrap {
+  margin-top: 1.05rem;
+}
+
+.payment-picker-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-espresso);
+  margin-bottom: 0.55rem;
+}
+
+.payment-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.payment-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.72rem 0.55rem;
+  border-radius: 14px;
+  border: 1.8px solid var(--border);
+  background: #FFFFFF;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease, background 0.16s ease;
+}
+
+.payment-option input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.payment-option:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+}
+
+.payment-option:focus-within {
+  outline: 2px solid var(--brand-orange);
+  outline-offset: 2px;
+}
+
+.payment-option-logo img {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: cover;
+  display: block;
+}
+
+.payment-option-text strong {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--ink-espresso);
+  line-height: 1.15;
+}
+
+.payment-option-text small {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+  margin-top: 1px;
+}
+
+.payment-option-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.66rem;
+  font-weight: 900;
+  color: #FFFFFF;
+  opacity: 0;
+  transform: scale(0.75);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.payment-option.is-selected .payment-option-check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.payment-option--wave.is-selected {
+  border-color: #1DC4FF;
+  background: linear-gradient(180deg, #F0FAFF 0%, #E1F4FE 100%);
+  box-shadow: 0 6px 16px rgba(0, 142, 199, 0.16);
+}
+.payment-option--wave.is-selected .payment-option-check {
+  background: #008EC7;
+}
+
+.payment-option--orange.is-selected {
+  border-color: #FF6600;
+  background: linear-gradient(180deg, #FFF6EE 0%, #FFEBDA 100%);
+  box-shadow: 0 6px 16px rgba(255, 102, 0, 0.16);
+}
+.payment-option--orange.is-selected .payment-option-check {
+  background: #FF6600;
+}
+
+.payment-option--mtn.is-selected {
+  border-color: #E5B200;
+  background: linear-gradient(180deg, #FFFBEA 0%, #FFF2B3 100%);
+  box-shadow: 0 6px 16px rgba(212, 161, 0, 0.2);
+}
+.payment-option--mtn.is-selected .payment-option-check {
+  background: #111827;
+  color: #FFCC00;
+}
+
+/* Pre-submit note themes */
+.wave-pre-submit-note.is-orange {
+  background: linear-gradient(135deg, #FFF5EC 0%, #FFE7D4 100%);
+  border-color: #FFC69B;
+  color: #26140A;
+}
+.wave-pre-submit-note.is-orange strong {
+  color: #26140A;
+}
+.wave-pre-submit-note.is-orange p {
+  color: #6B3412;
+}
+
+.wave-pre-submit-note.is-mtn {
+  background: linear-gradient(135deg, #FFFBE8 0%, #FFF2B5 100%);
+  border-color: #F2CF4C;
+  color: #1A1604;
+}
+.wave-pre-submit-note.is-mtn strong {
+  color: #1A1604;
+}
+.wave-pre-submit-note.is-mtn p {
+  color: #4A3E0A;
+}
+
+/* Provider buttons */
+.btn-orange-pay {
+  background: linear-gradient(135deg, #FF7A18 0%, #E85900 100%);
+  color: #FFFFFF;
+  box-shadow: 0 8px 20px rgba(232, 89, 0, 0.26);
+}
+.btn-orange-pay:hover {
+  filter: brightness(1.05);
+  color: #FFFFFF;
+}
+
+.btn-mtn-pay {
+  background: linear-gradient(135deg, #FFD31A 0%, #F2BA00 100%);
+  color: #111827;
+  font-weight: 800;
+  box-shadow: 0 8px 20px rgba(212, 161, 0, 0.28);
+}
+.btn-mtn-pay:hover {
+  filter: brightness(1.03);
+  color: #111827;
+}
+
+/* Confirmation QR panel themes */
+.wave-panel.is-orange {
+  background: linear-gradient(145deg, #1E130D 0%, #5B2407 100%);
+}
+.wave-panel.is-orange .wave-amount-pill {
+  background: rgba(255, 102, 0, 0.24);
+  border-color: rgba(255, 155, 84, 0.6);
+  color: #FFD7B8;
+}
+.wave-panel.is-orange .copy-mini-btn {
+  background: rgba(255, 122, 24, 0.28);
+  color: #FFE1CA;
+}
+.wave-panel.is-orange .copy-mini-btn:hover {
+  background: #FF6600;
+  color: #FFFFFF;
+}
+.wave-panel.is-orange .wave-qr-frame {
+  border-color: #FFC69B;
+}
+.wave-panel.is-orange .wave-qr-placeholder {
+  border-color: #FF9B54;
+  background: #FFF7F0;
+  color: #6B3412;
+}
+.wave-panel.is-orange .wave-qr-caption {
+  color: #5E2D0F;
+}
+
+.wave-panel.is-mtn {
+  background: linear-gradient(145deg, #111827 0%, #2B2608 100%);
+}
+.wave-panel.is-mtn .wave-amount-pill {
+  background: rgba(255, 204, 0, 0.22);
+  border-color: rgba(255, 204, 0, 0.58);
+  color: #FFE87A;
+}
+.wave-panel.is-mtn .copy-mini-btn {
+  background: rgba(255, 204, 0, 0.24);
+  color: #FFF0A8;
+}
+.wave-panel.is-mtn .copy-mini-btn:hover {
+  background: #FFCC00;
+  color: #111827;
+}
+.wave-panel.is-mtn .wave-qr-frame {
+  border-color: #F4D250;
+}
+.wave-panel.is-mtn .wave-qr-placeholder {
+  border-color: #E5B200;
+  background: #FFFDF0;
+  color: #4A3E0A;
+}
+.wave-panel.is-mtn .wave-qr-caption {
+  color: #3E3408;
+}
+
+@media (max-width: 480px) {
+  .payment-picker-grid {
+    grid-template-columns: 1fr;
+  }
+  .payment-option {
+    flex-direction: row;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 0.65rem 0.85rem;
+    gap: 0.7rem;
+  }
+  .payment-option-check {
+    position: static;
+    margin-left: auto;
+  }
+}
+
 /* Admin Config Tabs */
 .admin-tabs {
   display: flex;

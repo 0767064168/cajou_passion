@@ -213,8 +213,8 @@ create table if not exists public.site_settings (
   slogan text not null default 'Le cajou autrement !',
   description text not null default 'Amandes de cajou sélectionnées à la main, torréfiées avec soin en petits lots et sublimées par des épices naturelles.',
   announce_text text not null default 'Torréfaction artisanale en petits lots • Paiement instantané Wave Business • Livraison partout en Côte d''Ivoire',
-  hero_title text not null default 'L''amande de cajou croquante, sublimée au naturel.',
-  hero_lead text not null default 'Découvrez nos pochons kraft fraîcheur en 50g et 100g — Piment, Poivre, Curcuma, Torréfié & Salé — ainsi que notre pâte et beurre d''amande préparés artisanalement.',
+  hero_title text not null default 'L''amande de cajou <em>croquante</em>, sublimée au naturel.',
+  hero_lead text not null default 'Découvrez nos pochons kraft fraîcheur en 50g et 100g — Piment, Poivre, Curcuma, Torréfié & à Petit Sel — ainsi que notre pâte et beurre d''amande préparés artisanalement.',
   currency text not null default 'FCFA',
   whatsapp_number text not null default '2250700000000',
   whatsapp_message text not null default 'Bonjour Cajou Passion ! Je souhaite avoir des informations sur vos produits et passer commande.',
@@ -232,12 +232,32 @@ create table if not exists public.site_settings (
   wave_phone text not null default '',
   wave_api_endpoint text not null default '/api/wave/checkout',
   wave_instructions text not null default 'Après validation de vos informations, scannez le QR code Wave Business avec votre application Wave pour régler le montant exact.',
+  orange_enabled boolean not null default true,
+  orange_merchant_name text not null default 'Cajou Passion',
+  orange_phone text not null default '',
+  orange_qr_url text not null default 'assets/images/orange-qr-cajou-passion.jpg',
+  orange_instructions text not null default 'Ouvrez votre application Orange Money, scannez le QR code ci-dessus et réglez le montant exact indiqué.',
+  mtn_enabled boolean not null default true,
+  mtn_merchant_name text not null default 'Cajou Passion',
+  mtn_phone text not null default '',
+  mtn_qr_url text not null default '',
+  mtn_instructions text not null default 'Ouvrez votre application MTN MoMo, scannez le QR code ci-dessus et réglez le montant exact indiqué.',
   free_delivery_threshold integer not null default 0 check (free_delivery_threshold >= 0),
   updated_at timestamptz not null default now()
 );
 
 -- Migration idempotente si la table existe déjà
 alter table public.site_settings add column if not exists wave_qr_url text not null default '';
+alter table public.site_settings add column if not exists orange_enabled boolean not null default true;
+alter table public.site_settings add column if not exists orange_merchant_name text not null default 'Cajou Passion';
+alter table public.site_settings add column if not exists orange_phone text not null default '';
+alter table public.site_settings add column if not exists orange_qr_url text not null default 'assets/images/orange-qr-cajou-passion.jpg';
+alter table public.site_settings add column if not exists orange_instructions text not null default 'Ouvrez votre application Orange Money, scannez le QR code ci-dessus et réglez le montant exact indiqué.';
+alter table public.site_settings add column if not exists mtn_enabled boolean not null default true;
+alter table public.site_settings add column if not exists mtn_merchant_name text not null default 'Cajou Passion';
+alter table public.site_settings add column if not exists mtn_phone text not null default '';
+alter table public.site_settings add column if not exists mtn_qr_url text not null default '';
+alter table public.site_settings add column if not exists mtn_instructions text not null default 'Ouvrez votre application MTN MoMo, scannez le QR code ci-dessus et réglez le montant exact indiqué.';
 alter table public.site_settings add column if not exists facebook_url text not null default '';
 alter table public.site_settings add column if not exists tiktok_url text not null default '';
 alter table public.site_settings add column if not exists instagram_url text not null default '';
@@ -364,6 +384,7 @@ create table if not exists public.orders (
   delivery_fee integer not null default 0,
   total integer not null default 0,
   wave_tx_ref text not null default '',
+  payment_method text not null default 'wave' check (payment_method in ('wave', 'orange', 'mtn')),
   payment_status text not null default 'en_attente' check (payment_status in ('en_attente', 'paye', 'echoue')),
   order_status text not null default 'nouvelle' check (order_status in ('nouvelle', 'confirmee', 'en_preparation', 'expediee', 'livree', 'annulee')),
   stock_decremented boolean not null default false,
@@ -375,6 +396,7 @@ create table if not exists public.orders (
 alter table public.orders add column if not exists coupon_code text not null default '';
 alter table public.orders add column if not exists coupon_discount integer not null default 0;
 alter table public.orders add column if not exists stock_decremented boolean not null default false;
+alter table public.orders add column if not exists payment_method text not null default 'wave';
 
 create index if not exists idx_orders_created on public.orders(created_at desc);
 
@@ -438,7 +460,7 @@ create or replace function public.create_order_secure(p_payload jsonb)
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_name text := left(trim(coalesce(p_payload->'customer'->>'name', '')), 120);
@@ -448,6 +470,11 @@ declare
   v_zone_id text := trim(coalesce(p_payload->>'zoneId', ''));
   v_coupon_raw text := upper(trim(coalesce(p_payload->>'couponCode', '')));
   v_wave_tx text := left(trim(coalesce(p_payload->>'waveTxRef', '')), 80);
+  v_payment_method text := case
+    when lower(trim(coalesce(p_payload->>'paymentMethod', 'wave'))) in ('wave', 'orange', 'mtn')
+      then lower(trim(coalesce(p_payload->>'paymentMethod', 'wave')))
+    else 'wave'
+  end;
   v_items_in jsonb := coalesce(p_payload->'items', '[]'::jsonb);
   v_items_out jsonb := '[]'::jsonb;
   v_item jsonb;
@@ -640,13 +667,13 @@ begin
     order_ref, customer_name, customer_phone, zone_id, zone_label,
     delivery_address, delivery_note, items, subtotal, discount_total,
     coupon_code, coupon_discount, delivery_fee, total, wave_tx_ref,
-    payment_status, order_status, stock_decremented
+    payment_method, payment_status, order_status, stock_decremented
   ) values (
     v_ref, v_name, v_phone, v_zone.id, v_zone.label,
     v_address, v_note, v_items_out,
     case when v_discount_total > 0 then v_orig_subtotal else v_after_promo_subtotal end,
     v_discount_total, v_coupon_code, v_coupon_discount, v_delivery_fee, v_total,
-    v_wave_tx, 'en_attente', 'nouvelle', true
+    v_wave_tx, v_payment_method, 'en_attente', 'nouvelle', true
   )
   returning * into v_inserted;
 
@@ -674,6 +701,7 @@ begin
     'deliveryFee', v_inserted.delivery_fee,
     'total', v_inserted.total,
     'waveTxRef', v_inserted.wave_tx_ref,
+    'paymentMethod', v_inserted.payment_method,
     'paymentStatus', v_inserted.payment_status,
     'orderStatus', v_inserted.order_status,
     'stockDecremented', v_inserted.stock_decremented
@@ -730,6 +758,7 @@ begin
     'ref', v_row.order_ref,
     'createdAt', v_row.created_at,
     'orderStatus', v_row.order_status,
+    'paymentMethod', coalesce(v_row.payment_method, 'wave'),
     'paymentStatus', v_row.payment_status,
     'zoneLabel', v_row.zone_label,
     'items', v_row.items,
@@ -786,7 +815,7 @@ create or replace function public.submit_customer_review(
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_author text := left(trim(coalesce(p_author_name, '')), 80);
@@ -955,6 +984,34 @@ alter table public.coupon_codes enable row level security;
 alter table public.faq_items enable row level security;
 alter table public.customer_reviews enable row level security;
 
+-- Privilèges explicites (moindre privilège : RLS reste actif sur toutes les tables)
+grant usage on schema public to anon, authenticated;
+
+grant select on table
+  public.site_settings,
+  public.products,
+  public.product_variants,
+  public.promotions,
+  public.delivery_zones,
+  public.coupon_codes,
+  public.faq_items,
+  public.customer_reviews
+to anon;
+
+grant select on table public.admin_profiles to authenticated;
+grant select, insert, update, delete on table
+  public.pending_admins,
+  public.site_settings,
+  public.products,
+  public.product_variants,
+  public.promotions,
+  public.delivery_zones,
+  public.orders,
+  public.coupon_codes,
+  public.faq_items,
+  public.customer_reviews
+to authenticated;
+
 -- admin_profiles & pending_admins
 drop policy if exists "Admin reads own profile" on public.admin_profiles;
 create policy "Admin reads own profile"
@@ -1111,10 +1168,10 @@ insert into public.products (id, category, name, short_tag, badge, accent_color,
   ('poivre', 'pochons', 'Cajou au Poivre', 'Poivré', 'Signature', '#3D3129', 2, 'assets/images/pochon-poivre.jpg', 'Une torréfaction dorée rehaussée de poivre noir fraîchement concassé : aromatique, chaleureux et irrésistible à l''apéritif.', 'Amandes de cajou entières, poivre noir concassé, pincée de sel marin.', true, 2),
   ('curcuma', 'pochons', 'Cajou au Curcuma', 'Doré & Épicé', 'Bien-être', '#D9910B', 1, 'assets/images/pochon-curcuma.jpg', 'Un voile solaire de curcuma pur aux notes terreuses et raffinées, parfait pour un encas sain, lumineux et savoureux.', 'Amandes de cajou entières, poudre de curcuma pur, pointe de sel.', true, 3),
   ('torrefie', 'pochons', 'Cajou Torréfié', 'Gourmand', 'Classique', '#A8561A', 0, 'assets/images/pochon-torrefie.jpg', 'Lentement torréfiées au four pour révéler un croquant généreux et de riches arômes de noisette grillée.', 'Amandes de cajou entières torréfiées artisanalement, légère touche de sel.', true, 4),
-  ('simple', 'pochons', 'Cajou Salé', 'Salé', 'Croquant', '#3E7A20', 0, 'assets/images/pochon-simple.jpg', 'Des amandes de cajou entières finement salées pour un équilibre parfait entre douceur naturelle et croquant savoureux à l''apéritif.', 'Amandes de cajou entières, sel fin naturel, sans conservateur.', true, 5),
+  ('simple', 'pochons', 'Cajou à Petit Sel', 'Petit sel', 'Croquant', '#3E7A20', 0, 'assets/images/pochon-simple.jpg', 'Des amandes de cajou entières finement salées pour un équilibre parfait entre douceur naturelle et croquant savoureux à l''apéritif.', 'Amandes de cajou entières, sel fin naturel, sans conservateur.', true, 5),
   ('pate-amande', 'tartinables', 'Pâte d''Amande de Cajou', 'Pâte artisanale', 'Gourmandise', '#B36A1E', 0, 'assets/images/pate-amande.jpg', 'Texture dense et richement parfumée issue d''amandes torréfiées lentement broyées. Sublime en pâtisserie, smoothies ou à la cuillère.', 'Amandes de cajou torréfiées finement broyées, zéro huile ajoutée.', true, 6),
   ('beurre-amande', 'tartinables', 'Beurre d''Amande de Cajou', 'Beurre onctueux', 'Nouveau', '#E08B1F', 0, 'assets/images/beurre-amande.jpg', 'Un velouté crémeux et fondant obtenu par broyage lent à la meule. Parfait sur du pain chaud, des crêpes, yaourts ou porridges.', '100% amandes de cajou sélectionnées, texture ultra-lisse sans additif.', true, 7),
-  ('coffret-5-saveurs', 'coffrets', 'Box Découverte 5 Saveurs', 'Coffret complet', 'Cadeau idéal', '#D97706', 0, 'assets/images/coffret-5-saveurs.jpg', 'Réunissez nos 5 saveurs signature (Piment, Poivre, Curcuma, Torréfié & Salé) dans un coffret découverte prêt à partager ou offrir.', '5 pochons kraft assortis : Piment, Poivre, Curcuma, Torréfié et Salé.', true, 8),
+  ('coffret-5-saveurs', 'coffrets', 'Box Découverte 5 Saveurs', 'Coffret complet', 'Cadeau idéal', '#D97706', 0, 'assets/images/coffret-5-saveurs.jpg', 'Réunissez nos 5 saveurs signature (Piment, Poivre, Curcuma, Torréfié & à Petit Sel) dans un coffret découverte prêt à partager ou offrir.', '5 pochons kraft assortis : Piment, Poivre, Curcuma, Torréfié et à Petit Sel.', true, 8),
   ('pack-gourmand', 'coffrets', 'Pack Gourmand Ultime', 'Pochons & Pots', 'Best Value', '#8A3E14', 0, 'assets/images/pack-gourmand.jpg', 'L''expérience complète Cajou Passion : 3 pochons phares (Piment, Torréfié, Curcuma) accompagnés de nos 2 pots artisanaux Pâte & Beurre d''amande.', 'Pochons Piment, Torréfié & Curcuma + 1 pot Pâte d''amande + 1 pot Beurre d''amande.', true, 9)
 on conflict (id) do nothing;
 
@@ -1141,18 +1198,68 @@ on conflict (id) do nothing;
 
 -- Migrations idempotentes v13 (si votre base Supabase existait déjà avec "Simple" et "500g")
 update public.products
-set name = 'Cajou Salé',
-    short_tag = 'Salé',
+set name = 'Cajou à Petit Sel',
+    short_tag = 'Petit sel',
     badge = 'Croquant',
     description = 'Des amandes de cajou entières finement salées pour un équilibre parfait entre douceur naturelle et croquant savoureux à l''apéritif.',
     ingredients = 'Amandes de cajou entières, sel fin naturel, sans conservateur.'
-where id = 'simple' and (name = 'Cajou Simple' or short_tag = 'Nature');
+where id = 'simple' and (name in ('Cajou Simple', 'Cajou Salé') or short_tag in ('Nature', 'Salé'));
+
+update public.products
+set description = 'Réunissez nos 5 saveurs signature (Piment, Poivre, Curcuma, Torréfié & à Petit Sel) dans un coffret découverte prêt à partager ou offrir.',
+    ingredients = '5 pochons kraft assortis : Piment, Poivre, Curcuma, Torréfié et à Petit Sel.'
+where id = 'coffret-5-saveurs' and (description ilike '%Salé%' or ingredients ilike '%Salé%');
 
 update public.product_variants
 set label = 'Pochon 50g',
     weight = '50g'
 where product_id in ('piment', 'poivre', 'curcuma', 'torrefie', 'simple')
-  and (weight = '500g' or label = 'Pochon 500g');
+  and (weight = '500g' or label = 'Pochon 500g')
+  and not exists (
+    select 1 from public.product_variants existing
+    where existing.product_id = product_variants.product_id
+      and existing.id <> product_variants.id
+      and lower(trim(existing.weight)) = '50g'
+  );
+
+-- Nettoyage des doublons *-500g et doublons de poids sur pochons, coffrets & packs
+update public.product_variants target
+set price = case when coalesce(target.price, 0) = 0 then src.price else target.price end,
+    stock_qty = coalesce(target.stock_qty, src.stock_qty)
+from public.product_variants src
+where src.product_id = target.product_id
+  and src.product_id in ('piment', 'poivre', 'curcuma', 'torrefie', 'simple')
+  and src.id like '%-500g'
+  and target.id like '%-50g';
+
+-- Supprime les anciens formats 500g (pochons 500g) sur les coffrets & packs sans toucher à "Box 5 × 100g" (500g total)
+delete from public.product_variants
+where product_id in ('coffret-5-saveurs', 'pack-gourmand')
+  and (
+    id ilike '%500g%'
+    or id = 'pack-gourmand-500'
+    or label ~* '500\s*g'
+  );
+
+with ranked as (
+  select
+    id,
+    row_number() over (
+      partition by product_id, lower(regexp_replace(replace(replace(trim(weight), '×', 'x'), '✕', 'x'), '\s+', ' ', 'g'))
+      order by
+        (coalesce(price, 0) > 0) desc,
+        (id ~ '(-500g$|5x500g|pack-gourmand-500$)') asc,
+        sort_order asc,
+        id asc
+    ) as rn
+  from public.product_variants
+  where product_id in ('piment', 'poivre', 'curcuma', 'torrefie', 'simple', 'coffret-5-saveurs', 'pack-gourmand')
+    and trim(coalesce(weight, '')) <> ''
+)
+delete from public.product_variants v
+using ranked r
+where v.id = r.id
+  and r.rn > 1;
 
 update public.site_settings
 set whatsapp_number = '2250700000000',
@@ -1160,8 +1267,8 @@ set whatsapp_number = '2250700000000',
 where id = 'default' and coalesce(whatsapp_number, '') = '';
 
 update public.site_settings
-set hero_lead = 'Découvrez nos pochons kraft fraîcheur en 50g et 100g — Piment, Poivre, Curcuma, Torréfié & Salé — ainsi que notre pâte et beurre d''amande préparés artisanalement.'
-where id = 'default' and (hero_lead ilike '%500g%' or hero_lead ilike '%Simple%');
+set hero_lead = 'Découvrez nos pochons kraft fraîcheur en 50g et 100g — Piment, Poivre, Curcuma, Torréfié & à Petit Sel — ainsi que notre pâte et beurre d''amande préparés artisanalement.'
+where id = 'default' and (hero_lead ilike '%500g%' or hero_lead ilike '%Simple%' or hero_lead ilike '%Salé%');
 
 -- Zones de livraison partout en Côte d'Ivoire (tarifs ajustables depuis l'admin)
 insert into public.delivery_zones (id, label, fee, delay, is_active, sort_order) values

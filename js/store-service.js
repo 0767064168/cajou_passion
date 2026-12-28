@@ -84,7 +84,14 @@
    * ------------------------------------------------------------------------ */
   function mapSettingsFromDb(row) {
     const def = window.CAJOU_DEFAULT_CONFIG;
-    if (!row) return { brand: deepClone(def.brand), wave: deepClone(def.wave) };
+    if (!row) {
+      return {
+        brand: deepClone(def.brand),
+        wave: deepClone(def.wave),
+        orange: deepClone(def.orange),
+        mtn: deepClone(def.mtn)
+      };
+    }
     return {
       brand: {
         name: row.brand_name || def.brand.name,
@@ -113,6 +120,20 @@
         phoneNumber: row.wave_phone || "",
         apiEndpoint: row.wave_api_endpoint || "/api/wave/checkout",
         instructions: row.wave_instructions || def.wave.instructions
+      },
+      orange: {
+        enabled: row.orange_enabled !== false,
+        merchantName: row.orange_merchant_name || row.brand_name || "Cajou Passion",
+        qrCodeUrl: row.orange_qr_url || "",
+        phoneNumber: row.orange_phone || "",
+        instructions: row.orange_instructions || def.orange.instructions
+      },
+      mtn: {
+        enabled: row.mtn_enabled !== false,
+        merchantName: row.mtn_merchant_name || row.brand_name || "Cajou Passion",
+        qrCodeUrl: row.mtn_qr_url || "",
+        phoneNumber: row.mtn_phone || "",
+        instructions: row.mtn_instructions || def.mtn.instructions
       }
     };
   }
@@ -203,6 +224,7 @@
       deliveryFee: Number(r.delivery_fee) || 0,
       total: Number(r.total) || 0,
       waveTxRef: r.wave_tx_ref || "",
+      paymentMethod: r.payment_method || "wave",
       paymentStatus: r.payment_status || "en_attente",
       orderStatus: r.order_status || "nouvelle",
       stockDecremented: Boolean(r.stock_decremented)
@@ -233,6 +255,17 @@
             ...deepClone(window.CAJOU_DEFAULT_CONFIG.wave || {}),
             ...(parsed.wave || {})
           };
+          parsed.orange = {
+            ...deepClone(window.CAJOU_DEFAULT_CONFIG.orange || {}),
+            ...(parsed.orange || {})
+          };
+          if (!parsed.orange.qrCodeUrl) {
+            parsed.orange.qrCodeUrl = window.CAJOU_DEFAULT_CONFIG.orange.qrCodeUrl || "";
+          }
+          parsed.mtn = {
+            ...deepClone(window.CAJOU_DEFAULT_CONFIG.mtn || {}),
+            ...(parsed.mtn || {})
+          };
           if (parsed.wave.qrCodeUrl === undefined || parsed.wave.qrCodeUrl === null) {
             parsed.wave.qrCodeUrl = window.CAJOU_DEFAULT_CONFIG.wave.qrCodeUrl || "";
           }
@@ -251,7 +284,67 @@
               localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
             } catch {}
           }
-          // Migration v13 : pochons 500g -> 50g, Cajou Simple -> Cajou Salé, coffrets v2 sans recadrage
+          // Migration v15 : supprime les doublons de format (pochons, coffrets, packs) et anciens formats 500g sur coffrets/packs
+          if (!parsed.v16DedupeVariants) {
+            const normText = (s = "") =>
+              String(s || "").replace(/[×✕]/g, "x").replace(/\s+/g, " ").trim().toLowerCase();
+            parsed.products = (parsed.products || []).map((p) => {
+              const seen = new Map();
+              (p.variants || []).forEach((v) => {
+                if (
+                  (p.id === "coffret-5-saveurs" || p.id === "pack-gourmand") &&
+                  (/(?:5x500g|pack-gourmand-500$|-500g$)/i.test(String(v.id || "")) ||
+                    /500\s*g/i.test(String(v.label || "")))
+                ) {
+                  return;
+                }
+                const key = normText(v.weight) || normText(v.label) || `__id_${v.id}`;
+                const prev = seen.get(key);
+                if (!prev) {
+                  seen.set(key, v);
+                  return;
+                }
+                const prevIsLegacy = /(-500g$|5x500g|pack-gourmand-500$)/i.test(String(prev.id || ""));
+                const currIsLegacy = /(-500g$|5x500g|pack-gourmand-500$)/i.test(String(v.id || ""));
+                const preferCurr =
+                  (Number(v.price) > 0 && !(Number(prev.price) > 0)) ||
+                  ((Number(v.price) > 0) === (Number(prev.price) > 0) && prevIsLegacy && !currIsLegacy);
+                seen.set(key, preferCurr ? v : prev);
+              });
+              return { ...p, variants: Array.from(seen.values()) };
+            });
+            parsed.v16DedupeVariants = true;
+            try {
+              localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
+            } catch {}
+          }
+          // Migration v14 : Cajou Salé -> Cajou à Petit Sel
+          if (!parsed.v14PetitSelMigrated) {
+            const defBrand = window.CAJOU_DEFAULT_CONFIG.brand;
+            if (parsed.brand?.heroLead && /Salé|Simple/i.test(parsed.brand.heroLead)) {
+              parsed.brand.heroLead = defBrand.heroLead;
+            }
+            const defaultById = {};
+            (window.CAJOU_DEFAULT_CONFIG.products || []).forEach((dp) => {
+              defaultById[dp.id] = dp;
+            });
+            parsed.products = (parsed.products || []).map((p) => {
+              if (p.id === "simple") {
+                const dp = defaultById.simple;
+                return { ...dp, ...p, name: dp.name, shortTag: dp.shortTag };
+              }
+              if (p.id === "coffret-5-saveurs") {
+                const dp = defaultById["coffret-5-saveurs"];
+                return { ...p, description: dp.description, ingredients: dp.ingredients };
+              }
+              return p;
+            });
+            parsed.v14PetitSelMigrated = true;
+            try {
+              localStorage.setItem(LOCAL_KEYS.store, JSON.stringify(parsed));
+            } catch {}
+          }
+          // Migration v13 : pochons 500g -> 50g, Cajou Simple -> Cajou à Petit Sel, coffrets v2 sans recadrage
           if (!parsed.v13FormatsMigrated) {
             const defBrand = window.CAJOU_DEFAULT_CONFIG.brand;
             if (parsed.brand?.heroLead && /500g|Simple/i.test(parsed.brand.heroLead)) {
@@ -485,6 +578,8 @@
         source: "local",
         brand: local.brand,
         wave: local.wave,
+        orange: local.orange || deepClone(window.CAJOU_DEFAULT_CONFIG.orange),
+        mtn: local.mtn || deepClone(window.CAJOU_DEFAULT_CONFIG.mtn),
         faq: (includeInactive ? rawFaq : rawFaq.filter((f) => f.isActive !== false))
           .slice()
           .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
@@ -522,12 +617,53 @@
       if (productsRes.error) throw productsRes.error;
       if (variantsRes.error) throw variantsRes.error;
 
-      const { brand, wave } = mapSettingsFromDb(settingsRes.data);
+      const dedupeVariants = (list = []) => {
+        const byKey = new Map();
+        const isLegacyId = (id = "") =>
+          /(?:^(?:piment|poivre|curcuma|torrefie|simple)-500g$|5x500g|pack-gourmand-500$)/i.test(String(id || ""));
+        const isObsoletePack500g = (productId, v) =>
+          (productId === "coffret-5-saveurs" || productId === "pack-gourmand") &&
+          (/(?:5x500g|pack-gourmand-500$|-500g$)/i.test(String(v.id || "")) ||
+            /500\s*g/i.test(String(v.label || "")));
+        const normalizeText = (s = "") =>
+          String(s || "").replace(/[×✕]/g, "x").replace(/\s+/g, " ").trim().toLowerCase();
+
+        list.forEach((v) => {
+          if (isObsoletePack500g(v.productId || "", v)) return;
+          const normWeight = normalizeText(v.weight);
+          const normLabel = normalizeText(v.label);
+          // Regroupe par poids normalisé (si présent), sinon par libellé normalisé
+          const key = normWeight || normLabel || `__id_${v.id}`;
+          const prev = byKey.get(key);
+          if (!prev) {
+            byKey.set(key, v);
+            return;
+          }
+          const prevIsLegacy = isLegacyId(prev.id);
+          const currIsLegacy = isLegacyId(v.id);
+          // Préfère un prix renseigné (> 0), puis l'ID canonique non obsolète
+          const preferCurr =
+            (v.price > 0 && !(prev.price > 0)) ||
+            ((v.price > 0) === (prev.price > 0) && prevIsLegacy && !currIsLegacy);
+          if (preferCurr) {
+            byKey.set(key, {
+              ...v,
+              stockQty: v.stockQty !== null && v.stockQty !== undefined ? v.stockQty : prev.stockQty
+            });
+          } else if (prev.stockQty === null || prev.stockQty === undefined) {
+            byKey.set(key, { ...prev, stockQty: v.stockQty });
+          }
+        });
+        return Array.from(byKey.values());
+      };
+
+      const { brand, wave, orange, mtn } = mapSettingsFromDb(settingsRes.data);
       const variantsByProd = {};
       (variantsRes.data || []).forEach((v) => {
         if (!variantsByProd[v.product_id]) variantsByProd[v.product_id] = [];
         variantsByProd[v.product_id].push({
           id: v.id,
+          productId: v.product_id,
           label: v.label,
           weight: v.weight || "",
           price: Number(v.price) || 0,
@@ -536,6 +672,9 @@
           popular: Boolean(v.is_popular),
           sortOrder: Number(v.sort_order) || 0
         });
+      });
+      Object.keys(variantsByProd).forEach((pid) => {
+        variantsByProd[pid] = dedupeVariants(variantsByProd[pid]);
       });
 
       let products = (productsRes.data || []).map((p) => ({
@@ -578,6 +717,8 @@
         source: "supabase",
         brand,
         wave,
+        orange,
+        mtn,
         faq,
         reviews,
         coupons,
@@ -593,6 +734,8 @@
         error: err.message,
         brand: local.brand,
         wave: local.wave,
+        orange: local.orange || deepClone(window.CAJOU_DEFAULT_CONFIG.orange),
+        mtn: local.mtn || deepClone(window.CAJOU_DEFAULT_CONFIG.mtn),
         faq: (local.faq || window.CAJOU_DEFAULT_CONFIG.faq).filter((f) => includeInactive || f.isActive !== false),
         reviews: (local.reviews || window.CAJOU_DEFAULT_CONFIG.reviews || []).filter((r) => includeInactive || r.isActive !== false),
         coupons: (local.coupons || []).filter((c) => includeInactive || c.isActive),
@@ -712,6 +855,7 @@
         zoneId: order.zone?.id || "",
         couponCode: order.couponCode || "",
         waveTxRef: order.waveTxRef || "",
+        paymentMethod: ["wave", "orange", "mtn"].includes(order.paymentMethod) ? order.paymentMethod : "wave",
         items: (order.items || []).map((it) => ({
           variantId: it.variantId || "",
           qty: Number(it.qty) || 0
@@ -738,6 +882,7 @@
     const localOrder = {
       ...order,
       ref: order.ref && String(order.ref).length >= 10 ? order.ref : generateSecureOrderRef(),
+      paymentMethod: ["wave", "orange", "mtn"].includes(order.paymentMethod) ? order.paymentMethod : "wave",
       paymentStatus: "en_attente",
       orderStatus: "nouvelle",
       stockDecremented: false
@@ -840,6 +985,7 @@
       ref: found.ref,
       createdAt: found.createdAt,
       orderStatus: found.orderStatus || "nouvelle",
+      paymentMethod: found.paymentMethod || "wave",
       paymentStatus: found.paymentStatus || "en_attente",
       zoneLabel: found.zone?.label || "Côte d'Ivoire",
       items: found.items || [],
@@ -1279,9 +1425,11 @@
   /* --------------------------------------------------------------------------
    * CRUD Admin — Paramètres Généraux du Site & Wave Business
    * ------------------------------------------------------------------------ */
-  async function saveSettings(brand, wave) {
+  async function saveSettings(brand, wave, extras = {}) {
+    const orange = extras?.orange || null;
+    const mtn = extras?.mtn || null;
     if (client) {
-      const { error } = await client.from("site_settings").upsert({
+      const payload = {
         id: "default",
         brand_name: brand.name,
         slogan: brand.slogan,
@@ -1307,7 +1455,22 @@
         wave_phone: wave.phoneNumber || "",
         wave_api_endpoint: wave.apiEndpoint || "/api/wave/checkout",
         wave_instructions: wave.instructions || ""
-      });
+      };
+      if (orange) {
+        payload.orange_enabled = orange.enabled !== false;
+        payload.orange_merchant_name = orange.merchantName || brand.name;
+        payload.orange_phone = orange.phoneNumber || "";
+        payload.orange_qr_url = orange.qrCodeUrl || "";
+        payload.orange_instructions = orange.instructions || "";
+      }
+      if (mtn) {
+        payload.mtn_enabled = mtn.enabled !== false;
+        payload.mtn_merchant_name = mtn.merchantName || brand.name;
+        payload.mtn_phone = mtn.phoneNumber || "";
+        payload.mtn_qr_url = mtn.qrCodeUrl || "";
+        payload.mtn_instructions = mtn.instructions || "";
+      }
+      const { error } = await client.from("site_settings").upsert(payload);
       if (error) throw error;
       return;
     }
@@ -1315,6 +1478,8 @@
     const store = readLocalStore();
     store.brand = { ...store.brand, ...brand };
     store.wave = { ...store.wave, ...wave };
+    if (orange) store.orange = { ...(store.orange || {}), ...orange };
+    if (mtn) store.mtn = { ...(store.mtn || {}), ...mtn };
     writeLocalStore(store);
   }
 

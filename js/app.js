@@ -43,6 +43,64 @@
   const isWaveLinkReady = (link = "") =>
     Boolean(link && /^https?:\/\//i.test(link) && !/VOTRE_ID|EXAMPLE|placeholder/i.test(link));
 
+  const PAYMENT_METHODS_META = {
+    wave: {
+      id: "wave",
+      label: "Wave Business",
+      shortLabel: "Wave",
+      appName: "Wave",
+      logo: "assets/images/logo-wave.png",
+      btnClass: "btn-wave",
+      txLabel: "Réf. Wave",
+      txPlaceholder: "Ex : T261225XXXX",
+      accentStroke: "#1BA6F5",
+      defaultInstructions:
+        "Ouvrez votre application Wave, scannez le QR code ci-dessus et réglez le montant exact indiqué."
+    },
+    orange: {
+      id: "orange",
+      label: "Orange Money",
+      shortLabel: "Orange Money",
+      appName: "Orange Money",
+      logo: "assets/images/logo-orange-money.svg",
+      btnClass: "btn-orange-pay",
+      txLabel: "Réf. Orange Money",
+      txPlaceholder: "Ex : MP261225.XXXX",
+      accentStroke: "#FF6600",
+      defaultInstructions:
+        "Ouvrez votre application Orange Money, scannez le QR code ci-dessus et réglez le montant exact indiqué."
+    },
+    mtn: {
+      id: "mtn",
+      label: "MTN MoMo",
+      shortLabel: "MTN MoMo",
+      appName: "MTN MoMo",
+      logo: "assets/images/logo-mtn-momo.svg",
+      btnClass: "btn-mtn-pay",
+      txLabel: "Réf. MTN MoMo",
+      txPlaceholder: "Ex : 1234567890",
+      accentStroke: "#D4A100",
+      defaultInstructions:
+        "Ouvrez votre application MTN MoMo, scannez le QR code ci-dessus et réglez le montant exact indiqué."
+    }
+  };
+
+  const getPaymentMethodMeta = (id) => PAYMENT_METHODS_META[id] || PAYMENT_METHODS_META.wave;
+
+  const getPaymentConfig = (id) => {
+    const key = PAYMENT_METHODS_META[id] ? id : "wave";
+    const def = window.CAJOU_DEFAULT_CONFIG[key] || {};
+    return { ...def, ...(state.data[key] || {}) };
+  };
+
+  const getEnabledPaymentMethods = () => {
+    const enabled = ["wave", "orange", "mtn"].filter((id) => {
+      const cfg = getPaymentConfig(id);
+      return cfg.enabled !== false;
+    });
+    return enabled.length ? enabled : ["wave"];
+  };
+
   const buildWaveMerchantUrl = (baseUrl, amount, orderRef) => {
     if (!baseUrl) return "";
     try {
@@ -83,6 +141,8 @@
       source: "local",
       brand: window.CAJOU_DEFAULT_CONFIG.brand,
       wave: window.CAJOU_DEFAULT_CONFIG.wave,
+      orange: window.CAJOU_DEFAULT_CONFIG.orange,
+      mtn: window.CAJOU_DEFAULT_CONFIG.mtn,
       faq: window.CAJOU_DEFAULT_CONFIG.faq,
       reviews: window.CAJOU_DEFAULT_CONFIG.reviews || [],
       coupons: window.CAJOU_DEFAULT_CONFIG.coupons || [],
@@ -92,7 +152,8 @@
     },
     cart: loadCart(),
     filter: "all",
-    appliedCoupon: null
+    appliedCoupon: null,
+    selectedPaymentMethod: "wave"
   };
 
   /* --------------------------------------------------------------------------
@@ -213,7 +274,11 @@
 
     const heroTitle = document.getElementById("heroTitle");
     if (heroTitle && brand.heroTitle) {
-      heroTitle.innerHTML = Store.sanitizeRichText ? Store.sanitizeRichText(brand.heroTitle) : escapeHtml(brand.heroTitle);
+      let safeTitle = Store.sanitizeRichText ? Store.sanitizeRichText(brand.heroTitle) : escapeHtml(brand.heroTitle);
+      if (!/<em>/i.test(safeTitle)) {
+        safeTitle = safeTitle.replace(/\b(croquante)\b/i, "<em>$1</em>");
+      }
+      heroTitle.innerHTML = safeTitle;
     }
 
     const heroLead = document.getElementById("heroLead");
@@ -260,7 +325,8 @@
     }
 
     if (waveSubtitle) {
-      waveSubtitle.textContent = `Compte marchand ${wave.merchantName || brand.name} • Livraison partout en Côte d'Ivoire`;
+      const enabledLabels = getEnabledPaymentMethods().map((id) => getPaymentMethodMeta(id).shortLabel);
+      waveSubtitle.textContent = `${enabledLabels.join(" • ")} — Livraison partout en Côte d'Ivoire`;
     }
     if (yearNow) yearNow.textContent = String(new Date().getFullYear());
 
@@ -732,7 +798,7 @@
         <span class="tabular">${formatPrice(subtotal)}</span>
       </div>
       <button type="button" class="btn btn-wave btn-block" id="proceedCheckoutBtn">
-        Valider &amp; payer avec Wave Business
+        Valider &amp; choisir mon paiement
       </button>
       <button type="button" class="clear-cart-btn" id="clearCartBtn">Vider mon panier</button>
     `;
@@ -1021,7 +1087,7 @@
             <input class="form-control" id="custName" name="custName" type="text" placeholder="Ex : Aya Kouassi" required />
           </div>
           <div class="form-group">
-            <label for="custPhone">Téléphone (Wave / Appel) *</label>
+            <label for="custPhone">Téléphone (Mobile Money / Appel) *</label>
             <input class="form-control" id="custPhone" name="custPhone" type="tel" placeholder="+225 07 XX XX XX XX" required />
           </div>
           <div class="form-group full">
@@ -1045,23 +1111,58 @@
           </div>
         </div>
 
-        <div class="wave-pre-submit-note">
-          <span class="wave-logo-mark">
-            <img src="assets/images/logo-wave.png" alt="Logo Wave" width="38" height="38" />
-          </span>
-          <div>
-            <strong>Paiement par scan QR Wave</strong>
-            <p>Après validation, le QR code Wave Business de <strong>${escapeHtml(wave.merchantName || brand.name)}</strong> s'affichera immédiatement pour régler <strong class="tabular" id="wavePreTotalText">${formatPrice(total)}</strong> depuis votre application Wave.</p>
-          </div>
-        </div>
+        ${(() => {
+          const enabledMethods = getEnabledPaymentMethods();
+          if (!enabledMethods.includes(state.selectedPaymentMethod)) {
+            state.selectedPaymentMethod = enabledMethods[0];
+          }
+          const selMeta = getPaymentMethodMeta(state.selectedPaymentMethod);
+          const selCfg = getPaymentConfig(state.selectedPaymentMethod);
+          return `
+            <div class="payment-picker-wrap">
+              <div class="payment-picker-label">Choisissez votre moyen de paiement *</div>
+              <div class="payment-picker-grid" role="radiogroup" aria-label="Moyen de paiement">
+                ${enabledMethods
+                  .map((id) => {
+                    const m = getPaymentMethodMeta(id);
+                    const checked = id === state.selectedPaymentMethod;
+                    return `
+                      <label class="payment-option payment-option--${m.id} ${checked ? "is-selected" : ""}">
+                        <input type="radio" name="paymentMethod" value="${m.id}" ${checked ? "checked" : ""} />
+                        <span class="payment-option-logo">
+                          <img src="${m.logo}" alt="Logo ${escapeHtml(m.label)}" width="36" height="36" />
+                        </span>
+                        <span class="payment-option-text">
+                          <strong>${escapeHtml(m.shortLabel)}</strong>
+                          <small>Scan QR</small>
+                        </span>
+                        <span class="payment-option-check" aria-hidden="true">✓</span>
+                      </label>
+                    `;
+                  })
+                  .join("")}
+              </div>
+            </div>
 
-        <div id="checkoutErrorBanner" class="checkout-error-banner" role="alert" style="display:none;"></div>
+            <div class="wave-pre-submit-note is-${selMeta.id}" id="paymentPreNote">
+              <span class="wave-logo-mark">
+                <img id="paymentPreLogo" src="${selMeta.logo}" alt="Logo ${escapeHtml(selMeta.label)}" width="38" height="38" />
+              </span>
+              <div>
+                <strong id="paymentPreTitle">Paiement par scan QR ${escapeHtml(selMeta.shortLabel)}</strong>
+                <p id="paymentPreDesc">Après validation, le QR code ${escapeHtml(selMeta.label)} de <strong>${escapeHtml(selCfg.merchantName || brand.name)}</strong> s'affichera immédiatement pour régler <strong class="tabular" id="wavePreTotalText">${formatPrice(total)}</strong> depuis votre application ${escapeHtml(selMeta.appName)}.</p>
+              </div>
+            </div>
 
-        <div style="margin-top:1rem;">
-          <button type="submit" class="btn btn-wave btn-block" id="submitWaveOrderBtn">
-            Valider &amp; afficher le QR code Wave
-          </button>
-        </div>
+            <div id="checkoutErrorBanner" class="checkout-error-banner" role="alert" style="display:none;"></div>
+
+            <div style="margin-top:1rem;">
+              <button type="submit" class="btn ${selMeta.btnClass} btn-block" id="submitWaveOrderBtn">
+                Valider &amp; afficher le QR code ${escapeHtml(selMeta.shortLabel)}
+              </button>
+            </div>
+          `;
+        })()}
       </form>
     `;
 
@@ -1071,7 +1172,7 @@
     });
 
     const zoneSelect = document.getElementById("custZone");
-    const recalcCheckoutTotals = () => {
+    const getCurrentGrandTotal = () => {
       const z = zones.find((x) => x.id === zoneSelect.value) || defaultZone;
       let cDisc = 0;
       if (state.appliedCoupon) {
@@ -1080,7 +1181,10 @@
       }
       const netSub = Math.max(0, subtotal - cDisc);
       const fee = getEffectiveDeliveryFee(z, netSub);
-      const grand = netSub + fee;
+      return { z, fee, grand: netSub + fee };
+    };
+    const recalcCheckoutTotals = () => {
+      const { z, fee, grand } = getCurrentGrandTotal();
       const feeEl = document.getElementById("checkoutDeliveryFee");
       if (feeEl) feeEl.innerHTML = formatDeliveryDisplay(z, fee);
       document.getElementById("checkoutGrandTotal").textContent = formatPrice(grand);
@@ -1088,6 +1192,40 @@
       if (preTotal) preTotal.textContent = formatPrice(grand);
     };
     zoneSelect?.addEventListener("change", recalcCheckoutTotals);
+
+    const syncPaymentPickerUI = (methodId) => {
+      const meta = getPaymentMethodMeta(methodId);
+      const cfg = getPaymentConfig(methodId);
+      state.selectedPaymentMethod = meta.id;
+      body.querySelectorAll(".payment-option").forEach((lbl) => {
+        const input = lbl.querySelector('input[name="paymentMethod"]');
+        lbl.classList.toggle("is-selected", Boolean(input && input.value === meta.id));
+      });
+      const noteEl = document.getElementById("paymentPreNote");
+      if (noteEl) noteEl.className = `wave-pre-submit-note is-${meta.id}`;
+      const logoEl = document.getElementById("paymentPreLogo");
+      if (logoEl) {
+        logoEl.src = meta.logo;
+        logoEl.alt = `Logo ${meta.label}`;
+      }
+      const titleEl = document.getElementById("paymentPreTitle");
+      if (titleEl) titleEl.textContent = `Paiement par scan QR ${meta.shortLabel}`;
+      const descEl = document.getElementById("paymentPreDesc");
+      if (descEl) {
+        const { grand } = getCurrentGrandTotal();
+        descEl.innerHTML = `Après validation, le QR code ${escapeHtml(meta.label)} de <strong>${escapeHtml(cfg.merchantName || brand.name)}</strong> s'affichera immédiatement pour régler <strong class="tabular" id="wavePreTotalText">${formatPrice(grand)}</strong> depuis votre application ${escapeHtml(meta.appName)}.`;
+      }
+      const submitBtn = document.getElementById("submitWaveOrderBtn");
+      if (submitBtn) {
+        submitBtn.className = `btn ${meta.btnClass} btn-block`;
+        submitBtn.textContent = `Valider & afficher le QR code ${meta.shortLabel}`;
+      }
+    };
+    body.querySelectorAll('input[name="paymentMethod"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if (radio.checked) syncPaymentPickerUI(radio.value);
+      });
+    });
 
     document.getElementById("applyCouponBtn")?.addEventListener("click", () => {
       const raw = document.getElementById("couponInput")?.value || "";
@@ -1161,6 +1299,9 @@
     const note = form.custNote.value.trim();
     const waveTxRef = form.waveTxRef ? form.waveTxRef.value.trim() : "";
     const zoneId = form.custZone.value;
+    const paymentMethod = form.paymentMethod ? form.paymentMethod.value : (state.selectedPaymentMethod || "wave");
+    const payMeta = getPaymentMethodMeta(paymentMethod);
+    state.selectedPaymentMethod = payMeta.id;
 
     if (!name || !phone || !address) {
       showToast("Veuillez remplir votre nom, téléphone et adresse");
@@ -1217,6 +1358,7 @@
       deliveryFee: effectiveFee,
       total,
       waveTxRef,
+      paymentMethod: payMeta.id,
       paymentStatus: "en_attente"
     };
 
@@ -1240,7 +1382,7 @@
       }
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = "Valider & afficher le QR code Wave";
+        submitBtn.textContent = `Valider & afficher le QR code ${payMeta.shortLabel}`;
       }
       return;
     }
@@ -1251,20 +1393,22 @@
     state.appliedCoupon = null;
 
     const { wave } = state.data;
-    if (wave.mode === "api" && wave.apiEndpoint) {
-      try {
-        const res = await fetch(wave.apiEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ order: savedOrder })
-        });
-        const data = await res.json();
-        if (res.ok && data.wave_launch_url) {
-          savedOrder.waveLaunchUrl = data.wave_launch_url;
-        }
-      } catch {}
-    } else if (isWaveLinkReady(wave.merchantLink)) {
-      savedOrder.waveLaunchUrl = buildWaveMerchantUrl(wave.merchantLink, savedOrder.total, savedOrder.ref);
+    if (payMeta.id === "wave") {
+      if (wave.mode === "api" && wave.apiEndpoint) {
+        try {
+          const res = await fetch(wave.apiEndpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ order: savedOrder })
+          });
+          const data = await res.json();
+          if (res.ok && data.wave_launch_url) {
+            savedOrder.waveLaunchUrl = data.wave_launch_url;
+          }
+        } catch {}
+      } else if (isWaveLinkReady(wave.merchantLink)) {
+        savedOrder.waveLaunchUrl = buildWaveMerchantUrl(wave.merchantLink, savedOrder.total, savedOrder.ref);
+      }
     }
 
     // Rafraîchit les stocks affichés dans la boutique immédiatement
@@ -1274,7 +1418,9 @@
   }
 
   function buildWhatsAppOrderMessage(order) {
-    const { brand, wave } = state.data;
+    const { brand } = state.data;
+    const payMeta = getPaymentMethodMeta(order.paymentMethod || "wave");
+    const payCfg = getPaymentConfig(payMeta.id);
     const lines = [
       `Bonjour *${brand.name}* ! Je souhaite valider ma commande :`,
       ``,
@@ -1300,9 +1446,9 @@
       `Livraison : ${order.deliveryFee === 0 ? "Gratuit" : formatPrice(order.deliveryFee)}`,
       `*TOTAL À PAYER : ${formatPrice(order.total)}*`,
       ``,
-      `*Paiement :* Wave Business (${wave.merchantName || brand.name})`
+      `*Paiement :* ${payMeta.label} (${payCfg.merchantName || brand.name})`
     );
-    if (order.waveTxRef) lines.push(`*Réf. Wave :* ${order.waveTxRef}`);
+    if (order.waveTxRef) lines.push(`*${payMeta.txLabel} :* ${order.waveTxRef}`);
     return lines.join("\n");
   }
 
@@ -1311,21 +1457,26 @@
     if (!body) return;
 
     const { wave, brand } = state.data;
+    const payMeta = getPaymentMethodMeta(order.paymentMethod || "wave");
+    const payCfg = getPaymentConfig(payMeta.id);
     const waNumber = sanitizePhoneForWa(brand.whatsappNumber);
     const waUrl = waNumber
       ? `https://wa.me/${waNumber}?text=${encodeURIComponent(buildWhatsAppOrderMessage(order))}`
       : "";
 
-    const rawQrUrl = (wave.qrCodeUrl || "").trim();
+    const rawQrUrl = (payCfg.qrCodeUrl || "").trim();
     const hasUploadedQr = Boolean(rawQrUrl && (!Store.isSafeUrl || Store.isSafeUrl(rawQrUrl)));
-    const waveTargetUrl = order.waveLaunchUrl || (isWaveLinkReady(wave.merchantLink) ? wave.merchantLink : "");
+    const waveTargetUrl =
+      payMeta.id === "wave"
+        ? order.waveLaunchUrl || (isWaveLinkReady(wave.merchantLink) ? wave.merchantLink : "")
+        : "";
     const generatedQrUrl =
-      !hasUploadedQr && waveTargetUrl
+      payMeta.id === "wave" && !hasUploadedQr && waveTargetUrl
         ? `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=6&data=${encodeURIComponent(waveTargetUrl)}`
         : "";
     const displayQrUrl = hasUploadedQr ? rawQrUrl : generatedQrUrl;
-    const isOfficialCard = hasUploadedQr && /wave-qr-cajou-passion\.png/i.test(displayQrUrl);
-    const displayWavePhone = wave.phoneNumber || brand.displayPhone || "";
+    const isOfficialCard = hasUploadedQr && /(wave|orange|mtn)-qr-cajou-passion\.(png|jpg|jpeg|webp)/i.test(displayQrUrl);
+    const displayPayPhone = payCfg.phoneNumber || brand.displayPhone || "";
 
     const createdDate = order.createdAt ? new Date(order.createdAt) : new Date();
     const formattedDateTime = (() => {
@@ -1346,11 +1497,11 @@
     const contactParts = [brand.displayPhone, brand.email, brand.location].filter(Boolean);
 
     body.innerHTML = `
-      <div class="wave-panel" style="margin-bottom:1.1rem;">
+      <div class="wave-panel is-${payMeta.id}" style="margin-bottom:1.1rem;">
         <div class="wave-panel-head">
           <div>
-            <h3>Scannez pour payer avec Wave</h3>
-            <span>${escapeHtml(wave.merchantName || brand.name)} • Réf. ${escapeHtml(order.ref)}</span>
+            <h3>Scannez pour payer avec ${escapeHtml(payMeta.shortLabel)}</h3>
+            <span>${escapeHtml(payCfg.merchantName || brand.name)} • Réf. ${escapeHtml(order.ref)}</span>
           </div>
           <span class="wave-amount-pill tabular">${formatPrice(order.total)}</span>
         </div>
@@ -1359,23 +1510,23 @@
           <div class="wave-qr-frame ${isOfficialCard ? "wave-qr-frame--card" : ""}">
             ${
               displayQrUrl
-                ? `<img src="${escapeHtml(displayQrUrl)}" alt="QR Code Wave Business ${escapeHtml(wave.merchantName || brand.name)}" />`
+                ? `<img src="${escapeHtml(displayQrUrl)}" alt="QR Code ${escapeHtml(payMeta.label)} ${escapeHtml(payCfg.merchantName || brand.name)}" />`
                 : `<div class="wave-qr-placeholder">
-                     <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#1BA6F5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3h-1"/><path d="M14 20h6v-1"/></svg>
-                     <strong>QR code Wave bientôt actif</strong>
-                     <span>Ajoutez l'image de votre QR code Wave Business depuis l'<strong>Espace Admin</strong> (Paramètres) pour l'afficher ici.</span>
+                     <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="${payMeta.accentStroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3h-1"/><path d="M14 20h6v-1"/></svg>
+                     <strong>QR code ${escapeHtml(payMeta.shortLabel)} bientôt actif</strong>
+                     <span>Ajoutez l'image de votre QR code ${escapeHtml(payMeta.label)} depuis l'<strong>Espace Admin</strong> (Site &amp; Paiements) pour l'afficher ici.</span>
                    </div>`
             }
           </div>
           <p class="wave-qr-caption">
-            ${escapeHtml(wave.instructions || "Ouvrez votre application Wave, scannez le QR code ci-dessus et réglez le montant exact indiqué.")}
+            ${escapeHtml(payCfg.instructions || payMeta.defaultInstructions)}
           </p>
           ${
             displayQrUrl || waveTargetUrl
               ? `<div class="wave-qr-actions">
                    ${
                      hasUploadedQr
-                       ? `<a href="${escapeHtml(displayQrUrl)}" download="wave-qr-${escapeHtml(order.ref)}.png" class="btn btn-outline btn-sm">Enregistrer le QR</a>`
+                       ? `<a href="${escapeHtml(displayQrUrl)}" download="${payMeta.id}-qr-${escapeHtml(order.ref)}.${/\.jpe?g(\?|$)/i.test(displayQrUrl) ? "jpg" : "png"}" class="btn btn-outline btn-sm">Enregistrer le QR</a>`
                        : ""
                    }
                    ${
@@ -1398,20 +1549,20 @@
           </div>
           <div class="wave-copy-box">
             <div>
-              <small>Compte Wave Business</small>
-              <strong class="tabular">${escapeHtml(displayWavePhone || wave.merchantName || brand.name)}</strong>
+              <small>Compte ${escapeHtml(payMeta.label)}</small>
+              <strong class="tabular">${escapeHtml(displayPayPhone || payCfg.merchantName || brand.name)}</strong>
             </div>
-            ${displayWavePhone ? `<button type="button" class="copy-mini-btn" data-copy="${escapeHtml(displayWavePhone)}">Copier</button>` : ""}
+            ${displayPayPhone ? `<button type="button" class="copy-mini-btn" data-copy="${escapeHtml(displayPayPhone)}">Copier</button>` : ""}
           </div>
         </div>
 
         <div class="wave-tx-box">
-          <label for="postScanTxRef" style="color:rgba(244,250,255,0.88);font-size:0.78rem;font-weight:600;">Déjà payé ? Ajoutez la référence Wave reçue (optionnel)</label>
+          <label for="postScanTxRef" style="color:rgba(244,250,255,0.9);font-size:0.78rem;font-weight:600;">Déjà payé ? Ajoutez la référence ${escapeHtml(payMeta.shortLabel)} reçue (optionnel)</label>
           <div class="wave-tx-row">
-            <input class="form-control" id="postScanTxRef" type="text" placeholder="Ex : T261225XXXX" value="${escapeHtml(order.waveTxRef || "")}" />
-            <button type="button" class="btn btn-wave btn-sm" id="savePostScanTxBtn">Confirmer</button>
+            <input class="form-control" id="postScanTxRef" type="text" placeholder="${escapeHtml(payMeta.txPlaceholder)}" value="${escapeHtml(order.waveTxRef || "")}" />
+            <button type="button" class="btn ${payMeta.btnClass} btn-sm" id="savePostScanTxBtn">Confirmer</button>
           </div>
-          <div id="postScanTxFeedback" style="font-size:0.76rem;margin-top:0.35rem;color:#9CE2FF;display:none;"></div>
+          <div id="postScanTxFeedback" style="font-size:0.76rem;margin-top:0.35rem;color:#FFE7A3;display:none;"></div>
         </div>
       </div>
 
@@ -1447,7 +1598,7 @@
             </div>
             <div class="receipt-status-wrap">
               <span class="receipt-status-pill ${hasTxRef ? "is-sent" : ""}" id="receiptStatusPill">
-                ${hasTxRef ? "Réf. Wave transmise" : "En attente Wave"}
+                ${hasTxRef ? `${escapeHtml(payMeta.txLabel)} transmise` : `En attente ${escapeHtml(payMeta.shortLabel)}`}
               </span>
             </div>
           </div>
@@ -1514,17 +1665,17 @@
           <div class="receipt-bottom-grid">
             <div class="receipt-payment-box">
               <div class="receipt-payment-head">
-                <img src="assets/images/logo-wave.png" alt="Logo Wave" class="receipt-wave-icon" />
+                <img src="${payMeta.logo}" alt="Logo ${escapeHtml(payMeta.label)}" class="receipt-wave-icon" />
                 <div>
                   <span class="receipt-meta-label">Mode de paiement</span>
-                  <strong>Wave Business</strong>
+                  <strong>${escapeHtml(payMeta.label)}</strong>
                 </div>
               </div>
               <div class="receipt-payment-detail">
-                <div><span>Bénéficiaire :</span> <strong>${escapeHtml(wave.merchantName || brand.name)}</strong></div>
-                ${displayWavePhone ? `<div><span>Numéro :</span> <strong class="tabular">${escapeHtml(displayWavePhone)}</strong></div>` : ""}
+                <div><span>Bénéficiaire :</span> <strong>${escapeHtml(payCfg.merchantName || brand.name)}</strong></div>
+                ${displayPayPhone ? `<div><span>Numéro :</span> <strong class="tabular">${escapeHtml(displayPayPhone)}</strong></div>` : ""}
                 <div id="receiptTxRefRow" style="${hasTxRef ? "" : "display:none;"}">
-                  <span>Réf. Wave :</span> <strong class="tabular" id="receiptTxRefVal">${escapeHtml(order.waveTxRef || "")}</strong>
+                  <span>${escapeHtml(payMeta.txLabel)} :</span> <strong class="tabular" id="receiptTxRefVal">${escapeHtml(order.waveTxRef || "")}</strong>
                 </div>
                 <div><span>Articles :</span> <strong class="tabular">${totalQty} article${totalQty > 1 ? "s" : ""}</strong></div>
               </div>
@@ -1610,7 +1761,7 @@
       const txFb = document.getElementById("postScanTxFeedback");
       const txVal = (txInput?.value || "").trim();
       if (!txVal) {
-        showToast("Saisissez la référence reçue sur Wave");
+        showToast(`Saisissez la référence reçue sur ${payMeta.shortLabel}`);
         return;
       }
       order.waveTxRef = txVal;
@@ -1625,7 +1776,7 @@
       if (receiptTxRow) receiptTxRow.style.display = "block";
       if (receiptTxVal) receiptTxVal.textContent = txVal;
       if (statusPill) {
-        statusPill.textContent = "Réf. Wave transmise";
+        statusPill.textContent = `${payMeta.txLabel} transmise`;
         statusPill.classList.add("is-sent");
       }
       const waBtn = document.getElementById("postOrderWaBtn");
@@ -1862,14 +2013,15 @@
 
       const isCancelled = order.orderStatus === "annulee";
       const currentIdx = TRACK_STEPS.findIndex((s) => s.key === order.orderStatus);
+      const trackPayMeta = getPaymentMethodMeta(order.paymentMethod || "wave");
       const payLabel =
         order.paymentStatus === "paye"
-          ? "Paiement Wave confirmé ✓"
+          ? `Paiement ${trackPayMeta.shortLabel} confirmé ✓`
           : order.paymentStatus === "echoue"
             ? "Paiement échoué"
             : order.waveTxRef
-              ? `Réf. Wave transmise (${order.waveTxRef})`
-              : "Paiement Wave en attente";
+              ? `${trackPayMeta.txLabel} transmise (${order.waveTxRef})`
+              : `Paiement ${trackPayMeta.shortLabel} en attente`;
 
       const payCls =
         order.paymentStatus === "paye"

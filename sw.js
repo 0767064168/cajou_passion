@@ -3,7 +3,7 @@
  * Stratégie : réseau prioritaire avec repli cache pour les ressources statiques.
  * Ne met JAMAIS en cache les requêtes Supabase ni les endpoints /api/.
  */
-const CACHE_NAME = "cajou-passion-v23";
+const CACHE_NAME = "cajou-passion-v24";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -11,7 +11,9 @@ const CORE_ASSETS = [
   "/manifest.json",
   "/assets/images/logo-cajou-passion.jpg",
   "/assets/images/logo-maison-du-cajou.jpg",
-  "/assets/images/logo-wave.png"
+  "/assets/images/logo-wave.png",
+  "/assets/images/logo-orange-money.svg",
+  "/assets/images/logo-mtn-momo.svg"
 ];
 
 self.addEventListener("install", (event) => {

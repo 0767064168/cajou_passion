@@ -133,7 +133,7 @@
     reviews: "Avis clients & Témoignages",
     faq: "Gestion de la FAQ",
     admins: "Administrateurs & Sécurité",
-    settings: "Contenu du site & Wave Business"
+    settings: "Contenu du site & Paiements"
   };
 
   function setView(view) {
@@ -346,7 +346,7 @@
     const r = 46;
     const C = 2 * Math.PI * r;
     const segments = [
-      { key: "paid", label: "Payées Wave", count: stats.paidCount, color: "#2F7A28" },
+      { key: "paid", label: "Payées", count: stats.paidCount, color: "#2F7A28" },
       { key: "pending", label: "En attente", count: stats.pendingPayCount, color: "#F2B21B" },
       { key: "failed", label: "Annulées / Échouées", count: stats.failedPayCount, color: "#C8281C" }
     ];
@@ -438,8 +438,8 @@
           <h3>Pilotage ${esc(state.data.brand.name || "Cajou Passion")}</h3>
           <p>
             ${newOrdersCount > 0
-              ? `Vous avez <strong>${newOrdersCount} nouvelle(s) commande(s)</strong> à traiter. Suivez vos encaissements Wave, vos ventes et vos zones de livraison.`
-              : `Suivez vos revenus, vos encaissements Wave, vos produits phares et vos livraisons partout en Côte d'Ivoire.`
+              ? `Vous avez <strong>${newOrdersCount} nouvelle(s) commande(s)</strong> à traiter. Suivez vos encaissements Mobile Money, vos ventes et vos zones de livraison.`
+              : `Suivez vos revenus, vos encaissements Mobile Money, vos produits phares et vos livraisons partout en Côte d'Ivoire.`
             }
           </p>
         </div>
@@ -467,9 +467,11 @@
 
         <div class="kpi-card-p accent-blue">
           <div class="kpi-top">
-            <span class="kpi-label">Encaissé Wave</span>
-            <span class="kpi-icon blue" aria-hidden="true">
-              <img src="assets/images/logo-wave.png" alt="" width="22" height="22" style="border-radius:6px;object-fit:cover;" />
+            <span class="kpi-label">Encaissé Mobile Money</span>
+            <span class="kpi-icon blue" aria-hidden="true" style="width:auto;padding:0 7px;gap:3px;">
+              <img src="assets/images/logo-wave.png" alt="" width="16" height="16" style="border-radius:4px;object-fit:cover;" />
+              <img src="assets/images/logo-orange-money.svg" alt="" width="16" height="16" style="border-radius:4px;object-fit:cover;" />
+              <img src="assets/images/logo-mtn-momo.svg" alt="" width="16" height="16" style="border-radius:4px;object-fit:cover;" />
             </span>
           </div>
           <div class="kpi-value tabular">${fmtPrice(stats.paidRevenue)}</div>
@@ -550,7 +552,7 @@
         <div class="panel" style="margin-bottom:0;">
           <div class="panel-head">
             <div>
-              <h3>Statuts de paiement Wave</h3>
+              <h3>Statuts de paiement</h3>
               <span class="hint">Répartition sur ${stats.periodOrders.length} commande(s)</span>
             </div>
           </div>
@@ -1522,7 +1524,8 @@
       "Remise Code",
       "Livraison",
       "Total FCFA",
-      "Ref Wave",
+      "Mode paiement",
+      "Ref transaction",
       "Paiement",
       "Statut"
     ];
@@ -1544,6 +1547,7 @@
           o.couponDiscount || 0,
           o.deliveryFee || 0,
           o.total || 0,
+          getPayMeta(o.paymentMethod).label,
           o.waveTxRef || "",
           o.paymentStatus || "",
           o.orderStatus || ""
@@ -1571,6 +1575,13 @@
     return digits;
   }
 
+  const ADMIN_PAY_META = {
+    wave: { label: "Wave Business", shortLabel: "Wave", txLabel: "Réf. Wave", logo: "assets/images/logo-wave.png" },
+    orange: { label: "Orange Money", shortLabel: "Orange", txLabel: "Réf. Orange Money", logo: "assets/images/logo-orange-money.svg" },
+    mtn: { label: "MTN MoMo", shortLabel: "MTN MoMo", txLabel: "Réf. MTN MoMo", logo: "assets/images/logo-mtn-momo.svg" }
+  };
+  const getPayMeta = (id) => ADMIN_PAY_META[id] || ADMIN_PAY_META.wave;
+
   function buildOrderStatusWaUrl(order) {
     const phone = sanitizeCiPhoneForWa(order?.customer?.phone || "");
     if (!phone) return "";
@@ -1586,27 +1597,29 @@
       annulee: `Votre commande *${order.ref}* a été *annulée*. N'hésitez pas à nous répondre ici si vous souhaitez la reprogrammer.`
     };
     const bodyText = statusMap[order.orderStatus] || statusMap.nouvelle;
+    const payMeta = getPayMeta(order.paymentMethod);
     const payNote =
       order.paymentStatus === "paye"
-        ? "\nStatut paiement : Wave confirmé ✓"
+        ? `\nStatut paiement : ${payMeta.shortLabel} confirmé ✓`
         : order.paymentStatus === "en_attente"
-          ? "\nStatut paiement : En attente de règlement Wave"
+          ? `\nStatut paiement : En attente de règlement ${payMeta.shortLabel}`
           : "";
     return `https://wa.me/${phone}?text=${encodeURIComponent(`${greeting}\n\n${bodyText}${payNote}\n\n— L'équipe ${brandName}`)}`;
   }
 
   function buildAdminReceiptHtml(order) {
     const brand = state.data?.brand || {};
-    const wave = state.data?.wave || {};
+    const payMeta = getPayMeta(order.paymentMethod);
+    const payCfg = (state.data?.[order.paymentMethod] || state.data?.wave || {});
     const totalQty = (order.items || []).reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
     const hasTxRef = Boolean(order.waveTxRef && order.waveTxRef.trim());
     const isPaid = order.paymentStatus === "paye";
     const statusText = isPaid
-      ? "Paiement Wave confirmé ✓"
+      ? `Paiement ${payMeta.shortLabel} confirmé ✓`
       : hasTxRef
-        ? "Réf. Wave transmise"
-        : "En attente Wave";
-    const displayWavePhone = wave.phoneNumber || brand.displayPhone || "";
+        ? `${payMeta.txLabel} transmise`
+        : `En attente ${payMeta.shortLabel}`;
+    const displayPayPhone = payCfg.phoneNumber || brand.displayPhone || "";
     const contactParts = [brand.displayPhone, brand.email, brand.location].filter(Boolean);
 
     return `
@@ -1696,16 +1709,16 @@
         <div class="receipt-bottom-grid">
           <div class="receipt-payment-box">
             <div class="receipt-payment-head">
-              <img src="assets/images/logo-wave.png" alt="Logo Wave" class="receipt-wave-icon" />
+              <img src="${payMeta.logo}" alt="Logo ${esc(payMeta.label)}" class="receipt-wave-icon" />
               <div>
                 <span class="receipt-meta-label">Mode de paiement</span>
-                <strong>Wave Business</strong>
+                <strong>${esc(payMeta.label)}</strong>
               </div>
             </div>
             <div class="receipt-payment-detail">
-              <div><span>Bénéficiaire :</span> <strong>${esc(wave.merchantName || brand.name || "Cajou Passion")}</strong></div>
-              ${displayWavePhone ? `<div><span>Numéro :</span> <strong class="tabular">${esc(displayWavePhone)}</strong></div>` : ""}
-              ${hasTxRef ? `<div><span>Réf. Wave :</span> <strong class="tabular">${esc(order.waveTxRef)}</strong></div>` : ""}
+              <div><span>Bénéficiaire :</span> <strong>${esc(payCfg.merchantName || brand.name || "Cajou Passion")}</strong></div>
+              ${displayPayPhone ? `<div><span>Numéro :</span> <strong class="tabular">${esc(displayPayPhone)}</strong></div>` : ""}
+              ${hasTxRef ? `<div><span>${esc(payMeta.txLabel)} :</span> <strong class="tabular">${esc(order.waveTxRef)}</strong></div>` : ""}
               <div><span>Articles :</span> <strong class="tabular">${totalQty} article${totalQty > 1 ? "s" : ""}</strong></div>
             </div>
           </div>
@@ -1771,17 +1784,23 @@
             ? `<p style="color:var(--ink-muted);">Aucune commande dans ce filtre.</p>`
             : `<div class="table-wrap">
                  <table>
-                   <thead><tr><th>Réf.</th><th>Date</th><th>Client</th><th>Total</th><th>Paiement Wave</th><th>Statut</th><th>Détail</th></tr></thead>
+                   <thead><tr><th>Réf.</th><th>Date</th><th>Client</th><th>Total</th><th>Paiement</th><th>Statut</th><th>Détail</th></tr></thead>
                    <tbody>
                      ${rows
                        .map(
-                         (o) => `
+                         (o) => {
+                         const pm = getPayMeta(o.paymentMethod);
+                         return `
                          <tr>
                            <td><strong class="tabular">${esc(o.ref)}</strong></td>
                            <td style="font-size:0.78rem;">${fmtDate(o.createdAt)}</td>
                            <td>${esc(o.customer?.name || "")}<br/><small style="color:var(--ink-muted);">${esc(o.customer?.phone || "")}</small></td>
                            <td><strong class="tabular">${fmtPrice(o.total)}</strong>${o.discountTotal > 0 ? `<br/><small style="color:var(--red);">Promo -${fmtPrice(o.discountTotal)}</small>` : ""}</td>
                            <td>
+                             <div style="display:flex;align-items:center;gap:0.35rem;margin-bottom:0.25rem;font-size:0.74rem;font-weight:700;color:var(--ink-muted);">
+                               <img src="${pm.logo}" alt="" width="16" height="16" style="border-radius:4px;" />
+                               <span>${esc(pm.shortLabel)}</span>
+                             </div>
                              <select class="select" data-pay-sel="${esc(o.id || o.ref)}" style="padding:0.35rem 0.5rem;font-size:0.78rem;">
                                <option value="en_attente" ${o.paymentStatus === "en_attente" ? "selected" : ""}>En attente</option>
                                <option value="paye" ${o.paymentStatus === "paye" ? "selected" : ""}>Payé</option>
@@ -1808,7 +1827,8 @@
                                }
                              </div>
                            </td>
-                         </tr>`
+                         </tr>`;
+                         }
                        )
                        .join("")}
                    </tbody>
@@ -1875,7 +1895,8 @@
             <div><strong>Zone :</strong> ${esc(o.zone?.label)}</div>
             <div><strong>Adresse :</strong> ${esc(o.customer?.address)}</div>
             ${o.customer?.note ? `<div><strong>Note :</strong> ${esc(o.customer.note)}</div>` : ""}
-            ${o.waveTxRef ? `<div><strong>Réf. Wave :</strong> ${esc(o.waveTxRef)}</div>` : ""}
+            <div><strong>Moyen de paiement :</strong> ${esc(getPayMeta(o.paymentMethod).label)}</div>
+            ${o.waveTxRef ? `<div><strong>${esc(getPayMeta(o.paymentMethod).txLabel)} :</strong> ${esc(o.waveTxRef)}</div>` : ""}
             <hr style="border:none;border-top:1px solid var(--border);margin:0.5rem 0;" />
             ${(o.items || [])
               .map(
@@ -2426,10 +2447,12 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 6. Contenu du site & Wave Business
+   * 6. Contenu du site & Paiements Mobile Money (Wave, Orange Money, MTN MoMo)
    * ------------------------------------------------------------------------ */
   function renderSettings(el) {
     const { brand, wave } = state.data;
+    const orange = { ...(window.CAJOU_DEFAULT_CONFIG.orange || {}), ...(state.data.orange || {}) };
+    const mtn = { ...(window.CAJOU_DEFAULT_CONFIG.mtn || {}), ...(state.data.mtn || {}) };
     el.innerHTML = `
       <form id="settingsForm">
         <div class="panel">
@@ -2479,7 +2502,16 @@
         </div>
 
         <div class="panel">
-          <div class="panel-head"><h3>Paiement Wave Business (QR Code)</h3></div>
+          <div class="panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:0.6rem;">
+              <img src="assets/images/logo-wave.png" alt="" width="28" height="28" style="border-radius:7px;" />
+              <h3 style="margin:0;">Paiement Wave Business (QR Code)</h3>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:0.45rem;font-size:0.84rem;font-weight:600;cursor:pointer;">
+              <input type="checkbox" id="stWaveEnabled" ${wave.enabled !== false ? "checked" : ""} />
+              Actif sur la boutique
+            </label>
+          </div>
           <div class="form-grid">
             <div class="field"><label for="stWaveName">Nom du compte Wave Business</label><input class="input" id="stWaveName" value="${esc(wave.merchantName || "")}" /></div>
             <div class="field"><label for="stWavePhone">Numéro Wave Business (affiché en secours)</label><input class="input" id="stWavePhone" value="${esc(wave.phoneNumber || "")}" placeholder="+225 ..." /></div>
@@ -2488,7 +2520,7 @@
               <div style="display:flex;gap:0.9rem;align-items:center;flex-wrap:wrap;margin-top:0.2rem;">
                 <div style="width:92px;height:92px;border-radius:12px;border:1.5px dashed var(--border-strong);background:#fff;display:grid;place-items:center;overflow:hidden;flex-shrink:0;">
                   ${wave.qrCodeUrl
-                    ? `<img id="stWaveQrPreview" src="${esc(wave.qrCodeUrl)}" alt="Aperçu QR Wave" style="width:100%;height:100%;object-fit:contain;" />`
+                    ? `<img id="stWaveQrPreview" src="${esc(wave.qrCodeUrl)}" alt="Aperçu QR Wave" style="width:100%;height:100%;object-fit:contain;" /><span id="stWaveQrEmpty" style="font-size:0.7rem;color:var(--muted);text-align:center;padding:0.25rem;display:none;">Aucun QR</span>`
                     : `<img id="stWaveQrPreview" src="" alt="" style="width:100%;height:100%;object-fit:contain;display:none;" /><span id="stWaveQrEmpty" style="font-size:0.7rem;color:var(--muted);text-align:center;padding:0.25rem;">Aucun QR</span>`
                   }
                 </div>
@@ -2501,7 +2533,7 @@
                     </label>
                     <button type="button" class="btn btn-outline btn-sm" id="stWaveQrClearBtn">Retirer</button>
                   </div>
-                  <small style="color:var(--muted);font-size:0.76rem;">Ce QR code s'affiche au client juste après la validation de sa commande pour qu'il scanne et paie avec son application Wave.</small>
+                  <small style="color:var(--muted);font-size:0.76rem;">Affiché au client lorsqu'il choisit <strong>Wave Business</strong>.</small>
                 </div>
               </div>
             </div>
@@ -2514,7 +2546,87 @@
               </select>
             </div>
             <div class="field"><label for="stWaveApi">Endpoint API serveur</label><input class="input" id="stWaveApi" value="${esc(wave.apiEndpoint || "/api/wave/checkout")}" /></div>
-            <div class="field full"><label for="stWaveInst">Instructions affichées sous le QR code</label><textarea class="textarea" id="stWaveInst" rows="2">${esc(wave.instructions || "")}</textarea></div>
+            <div class="field full"><label for="stWaveInst">Instructions affichées sous le QR code Wave</label><textarea class="textarea" id="stWaveInst" rows="2">${esc(wave.instructions || "")}</textarea></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:0.6rem;">
+              <img src="assets/images/logo-orange-money.svg" alt="" width="28" height="28" style="border-radius:7px;" />
+              <h3 style="margin:0;">Paiement Orange Money (QR Code)</h3>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:0.45rem;font-size:0.84rem;font-weight:600;cursor:pointer;">
+              <input type="checkbox" id="stOrangeEnabled" ${orange.enabled !== false ? "checked" : ""} />
+              Actif sur la boutique
+            </label>
+          </div>
+          <div class="form-grid">
+            <div class="field"><label for="stOrangeName">Nom du compte Orange Money</label><input class="input" id="stOrangeName" value="${esc(orange.merchantName || "")}" /></div>
+            <div class="field"><label for="stOrangePhone">Numéro Orange Money (affiché en secours)</label><input class="input" id="stOrangePhone" value="${esc(orange.phoneNumber || "")}" placeholder="+225 07 ..." /></div>
+            <div class="field full">
+              <label for="stOrangeQrUrl">QR Code Orange Money (photo ou capture d'écran)</label>
+              <div style="display:flex;gap:0.9rem;align-items:center;flex-wrap:wrap;margin-top:0.2rem;">
+                <div style="width:92px;height:92px;border-radius:12px;border:1.5px dashed var(--border-strong);background:#fff;display:grid;place-items:center;overflow:hidden;flex-shrink:0;">
+                  ${orange.qrCodeUrl
+                    ? `<img id="stOrangeQrPreview" src="${esc(orange.qrCodeUrl)}" alt="Aperçu QR Orange Money" style="width:100%;height:100%;object-fit:contain;" /><span id="stOrangeQrEmpty" style="font-size:0.7rem;color:var(--muted);text-align:center;padding:0.25rem;display:none;">Aucun QR</span>`
+                    : `<img id="stOrangeQrPreview" src="" alt="" style="width:100%;height:100%;object-fit:contain;display:none;" /><span id="stOrangeQrEmpty" style="font-size:0.7rem;color:var(--muted);text-align:center;padding:0.25rem;">Aucun QR</span>`
+                  }
+                </div>
+                <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:0.45rem;">
+                  <input class="input" id="stOrangeQrUrl" value="${esc(orange.qrCodeUrl || "")}" placeholder="URL de l'image ou importez votre QR code Orange Money" />
+                  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+                    <label class="btn btn-dark btn-sm" style="cursor:pointer;">
+                      Importer le QR code
+                      <input type="file" id="stOrangeQrFile" accept="image/*" hidden />
+                    </label>
+                    <button type="button" class="btn btn-outline btn-sm" id="stOrangeQrClearBtn">Retirer</button>
+                  </div>
+                  <small style="color:var(--muted);font-size:0.76rem;">Affiché au client lorsqu'il choisit <strong>Orange Money</strong>.</small>
+                </div>
+              </div>
+            </div>
+            <div class="field full"><label for="stOrangeInst">Instructions affichées sous le QR code Orange Money</label><textarea class="textarea" id="stOrangeInst" rows="2">${esc(orange.instructions || "")}</textarea></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:0.6rem;">
+              <img src="assets/images/logo-mtn-momo.svg" alt="" width="28" height="28" style="border-radius:7px;" />
+              <h3 style="margin:0;">Paiement MTN MoMo (QR Code)</h3>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:0.45rem;font-size:0.84rem;font-weight:600;cursor:pointer;">
+              <input type="checkbox" id="stMtnEnabled" ${mtn.enabled !== false ? "checked" : ""} />
+              Actif sur la boutique
+            </label>
+          </div>
+          <div class="form-grid">
+            <div class="field"><label for="stMtnName">Nom du compte MTN MoMo</label><input class="input" id="stMtnName" value="${esc(mtn.merchantName || "")}" /></div>
+            <div class="field"><label for="stMtnPhone">Numéro MTN MoMo (affiché en secours)</label><input class="input" id="stMtnPhone" value="${esc(mtn.phoneNumber || "")}" placeholder="+225 05 ..." /></div>
+            <div class="field full">
+              <label for="stMtnQrUrl">QR Code MTN MoMo (photo ou capture d'écran)</label>
+              <div style="display:flex;gap:0.9rem;align-items:center;flex-wrap:wrap;margin-top:0.2rem;">
+                <div style="width:92px;height:92px;border-radius:12px;border:1.5px dashed var(--border-strong);background:#fff;display:grid;place-items:center;overflow:hidden;flex-shrink:0;">
+                  ${mtn.qrCodeUrl
+                    ? `<img id="stMtnQrPreview" src="${esc(mtn.qrCodeUrl)}" alt="Aperçu QR MTN MoMo" style="width:100%;height:100%;object-fit:contain;" /><span id="stMtnQrEmpty" style="font-size:0.7rem;color:var(--muted);text-align:center;padding:0.25rem;display:none;">Aucun QR</span>`
+                    : `<img id="stMtnQrPreview" src="" alt="" style="width:100%;height:100%;object-fit:contain;display:none;" /><span id="stMtnQrEmpty" style="font-size:0.7rem;color:var(--muted);text-align:center;padding:0.25rem;">Aucun QR</span>`
+                  }
+                </div>
+                <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:0.45rem;">
+                  <input class="input" id="stMtnQrUrl" value="${esc(mtn.qrCodeUrl || "")}" placeholder="URL de l'image ou importez votre QR code MTN MoMo" />
+                  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+                    <label class="btn btn-dark btn-sm" style="cursor:pointer;">
+                      Importer le QR code
+                      <input type="file" id="stMtnQrFile" accept="image/*" hidden />
+                    </label>
+                    <button type="button" class="btn btn-outline btn-sm" id="stMtnQrClearBtn">Retirer</button>
+                  </div>
+                  <small style="color:var(--muted);font-size:0.76rem;">Affiché au client lorsqu'il choisit <strong>MTN MoMo</strong>.</small>
+                </div>
+              </div>
+            </div>
+            <div class="field full"><label for="stMtnInst">Instructions affichées sous le QR code MTN MoMo</label><textarea class="textarea" id="stMtnInst" rows="2">${esc(mtn.instructions || "")}</textarea></div>
           </div>
         </div>
 
@@ -2524,47 +2636,64 @@
       </form>
     `;
 
-    const qrInput = document.getElementById("stWaveQrUrl");
-    const qrPreview = document.getElementById("stWaveQrPreview");
-    const qrEmpty = document.getElementById("stWaveQrEmpty");
-    const syncQrPreview = (url) => {
-      if (!qrPreview) return;
-      if (url) {
-        qrPreview.src = url;
-        qrPreview.style.display = "block";
-        if (qrEmpty) qrEmpty.style.display = "none";
-      } else {
-        qrPreview.src = "";
-        qrPreview.style.display = "none";
-        if (qrEmpty) qrEmpty.style.display = "inline";
-      }
+    const bindQrUploader = (prefix, label) => {
+      const qrInput = document.getElementById(`${prefix}Url`);
+      const qrPreview = document.getElementById(`${prefix}Preview`);
+      const qrEmpty = document.getElementById(`${prefix}Empty`);
+      const syncQrPreview = (url) => {
+        if (!qrPreview) return;
+        if (url) {
+          qrPreview.src = url;
+          qrPreview.style.display = "block";
+          if (qrEmpty) qrEmpty.style.display = "none";
+        } else {
+          qrPreview.src = "";
+          qrPreview.style.display = "none";
+          if (qrEmpty) qrEmpty.style.display = "inline";
+        }
+      };
+      qrInput?.addEventListener("input", () => syncQrPreview(qrInput.value.trim()));
+      document.getElementById(`${prefix}ClearBtn`)?.addEventListener("click", () => {
+        if (qrInput) qrInput.value = "";
+        syncQrPreview("");
+      });
+      document.getElementById(`${prefix}File`)?.addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          toast(`Chargement du QR code ${label}...`);
+          const url = await Store.uploadProductImage(file);
+          if (qrInput) qrInput.value = url;
+          syncQrPreview(url);
+          toast(`QR code ${label} chargé — cliquez sur Enregistrer ✓`);
+        } catch (err) {
+          toast(`Erreur import QR ${label} : ` + err.message);
+        }
+      });
     };
-    qrInput?.addEventListener("input", () => syncQrPreview(qrInput.value.trim()));
-    document.getElementById("stWaveQrClearBtn")?.addEventListener("click", () => {
-      if (qrInput) qrInput.value = "";
-      syncQrPreview("");
-    });
-    document.getElementById("stWaveQrFile")?.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        toast("Chargement du QR code...");
-        const url = await Store.uploadProductImage(file);
-        if (qrInput) qrInput.value = url;
-        syncQrPreview(url);
-        toast("QR code chargé — cliquez sur Enregistrer ✓");
-      } catch (err) {
-        toast("Erreur import QR : " + err.message);
-      }
-    });
+
+    bindQrUploader("stWaveQr", "Wave");
+    bindQrUploader("stOrangeQr", "Orange Money");
+    bindQrUploader("stMtnQr", "MTN MoMo");
 
     document.getElementById("settingsForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        const qrUrl = document.getElementById("stWaveQrUrl").value.trim();
-        if (qrUrl && Store.isSafeUrl && !Store.isSafeUrl(qrUrl)) {
-          toast("URL du QR code invalide (utilisez https:// ou importez une image).");
+        const waveEnabled = document.getElementById("stWaveEnabled")?.checked !== false;
+        const orangeEnabled = document.getElementById("stOrangeEnabled")?.checked !== false;
+        const mtnEnabled = document.getElementById("stMtnEnabled")?.checked !== false;
+        if (!waveEnabled && !orangeEnabled && !mtnEnabled) {
+          toast("Activez au moins un moyen de paiement (Wave, Orange Money ou MTN MoMo).");
           return;
+        }
+        const waveQrUrl = document.getElementById("stWaveQrUrl").value.trim();
+        const orangeQrUrl = document.getElementById("stOrangeQrUrl").value.trim();
+        const mtnQrUrl = document.getElementById("stMtnQrUrl").value.trim();
+        for (const [label, url] of [["Wave", waveQrUrl], ["Orange Money", orangeQrUrl], ["MTN MoMo", mtnQrUrl]]) {
+          if (url && Store.isSafeUrl && !Store.isSafeUrl(url)) {
+            toast(`URL du QR code ${label} invalide (utilisez https:// ou importez une image).`);
+            return;
+          }
         }
         await Store.saveSettings(
           {
@@ -2590,14 +2719,30 @@
             instagramUrl: document.getElementById("stInstagramUrl").value.trim()
           },
           {
-            enabled: true,
+            enabled: waveEnabled,
             merchantName: document.getElementById("stWaveName").value.trim(),
             phoneNumber: document.getElementById("stWavePhone").value.trim(),
-            qrCodeUrl: document.getElementById("stWaveQrUrl").value.trim(),
+            qrCodeUrl: waveQrUrl,
             merchantLink: document.getElementById("stWaveLink").value.trim(),
             mode: document.getElementById("stWaveMode").value,
             apiEndpoint: document.getElementById("stWaveApi").value.trim(),
             instructions: document.getElementById("stWaveInst").value.trim()
+          },
+          {
+            orange: {
+              enabled: orangeEnabled,
+              merchantName: document.getElementById("stOrangeName").value.trim(),
+              phoneNumber: document.getElementById("stOrangePhone").value.trim(),
+              qrCodeUrl: orangeQrUrl,
+              instructions: document.getElementById("stOrangeInst").value.trim()
+            },
+            mtn: {
+              enabled: mtnEnabled,
+              merchantName: document.getElementById("stMtnName").value.trim(),
+              phoneNumber: document.getElementById("stMtnPhone").value.trim(),
+              qrCodeUrl: mtnQrUrl,
+              instructions: document.getElementById("stMtnInst").value.trim()
+            }
           }
         );
         await refreshData();
