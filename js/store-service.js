@@ -227,7 +227,7 @@
       paymentMethod: r.payment_method || "wave",
       paymentStatus: r.payment_status || "en_attente",
       orderStatus: r.order_status || "nouvelle",
-      stockDecremented: Boolean(r.stock_decremented)
+      stockDecremented: Boolean(r.stock_decremented),
     };
   }
 
@@ -842,6 +842,59 @@
     return true;
   }
 
+  async function ensureLoyaltyMember({ name = "", phone = "", referralCode = "" } = {}) {
+    if (client) {
+      const { data, error } = await client.rpc("ensure_loyalty_member", {
+        p_name: String(name).trim(),
+        p_phone: String(phone).trim(),
+        p_referral_code: String(referralCode).trim()
+      });
+      if (error) throw error;
+      return data || null;
+    }
+    const store = readLocalStore();
+    store.loyaltyMembers = store.loyaltyMembers || [];
+    const cleanPhone = String(phone).replace(/\D/g, "");
+    let member = store.loyaltyMembers.find((m) => m.phone === cleanPhone);
+    if (!member) {
+      const codeSeed = `${cleanPhone}-${Date.now()}`;
+      member = {
+        id: slugify(codeSeed),
+        name: String(name).trim(),
+        phone: cleanPhone,
+        referralCode: `CP-${slugify(cleanPhone).replace(/[^A-Z0-9]/gi, "").slice(-6).toUpperCase()}`,
+        pointsBalance: 0,
+        lifetimePoints: 0,
+        referredBy: String(referralCode).trim().toUpperCase() || null,
+        isActive: true
+      };
+      store.loyaltyMembers.push(member);
+      writeLocalStore(store);
+    }
+    return member;
+  }
+
+  async function redeemLoyaltyPoints({ phone = "", points = 0, orderRef = "" } = {}) {
+    if (client) {
+      const { data, error } = await client.rpc("redeem_loyalty_points", {
+        p_phone: String(phone).trim(),
+        p_points: Number(points) || 0,
+        p_order_ref: String(orderRef).trim()
+      });
+      if (error) throw error;
+      return Number(data) || 0;
+    }
+    const store = readLocalStore();
+    store.loyaltyMembers = store.loyaltyMembers || [];
+    const cleanPhone = String(phone).replace(/\D/g, "");
+    const member = store.loyaltyMembers.find((m) => m.phone === cleanPhone);
+    const requested = Math.max(0, Number(points) || 0);
+    if (!member || requested < 100 || member.pointsBalance < requested) return 0;
+    member.pointsBalance -= requested;
+    writeLocalStore(store);
+    return requested;
+  }
+
   async function createOrder(order) {
     if (client) {
       // Passe exclusivement par la RPC sécurisée (recalcul serveur des prix, promos, coupon, livraison & stock)
@@ -855,6 +908,7 @@
         zoneId: order.zone?.id || "",
         couponCode: order.couponCode || "",
         waveTxRef: order.waveTxRef || "",
+        loyaltyPhone: order.loyaltyPhone || "",
         paymentMethod: ["wave", "orange", "mtn"].includes(order.paymentMethod) ? order.paymentMethod : "wave",
         items: (order.items || []).map((it) => ({
           variantId: it.variantId || "",
@@ -1695,6 +1749,8 @@
     isSafeUrl,
     generateSecureOrderRef,
     loadStoreData,
+    ensureLoyaltyMember,
+    redeemLoyaltyPoints,
     createOrder,
     decrementOrderStock,
     restoreOrderStock,

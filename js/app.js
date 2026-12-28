@@ -1083,6 +1083,17 @@
 
         <div class="form-grid">
           <div class="form-group">
+            <label for="loyaltyPhone">Téléphone fidélité (optionnel)</label>
+            <input class="form-control" id="loyaltyPhone" type="tel" placeholder="+225 07 XX XX XX XX" />
+          </div>
+          <div class="form-group">
+            <label for="loyaltyReferral">Code de parrainage (optionnel)</label>
+            <input class="form-control" id="loyaltyReferral" type="text" placeholder="Ex : CP-123ABC" />
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
             <label for="custName">Nom complet *</label>
             <input class="form-control" id="custName" name="custName" type="text" placeholder="Ex : Aya Kouassi" required />
           </div>
@@ -1299,6 +1310,8 @@
     const note = form.custNote.value.trim();
     const waveTxRef = form.waveTxRef ? form.waveTxRef.value.trim() : "";
     const zoneId = form.custZone.value;
+    const loyaltyPhone = form.loyaltyPhone?.value.trim() || "";
+    const loyaltyReferral = form.loyaltyReferral?.value.trim() || "";
     const paymentMethod = form.paymentMethod ? form.paymentMethod.value : (state.selectedPaymentMethod || "wave");
     const payMeta = getPaymentMethodMeta(paymentMethod);
     state.selectedPaymentMethod = payMeta.id;
@@ -1335,6 +1348,18 @@
     const total = netSubtotal + effectiveFee;
     const ref = generateOrderRef();
 
+    if (loyaltyPhone) {
+      try {
+        await Store.ensureLoyaltyMember({
+          name,
+          phone: loyaltyPhone,
+          referralCode: loyaltyReferral
+        });
+      } catch (err) {
+        console.warn("Impossible d'activer le programme de fidélité :", err);
+      }
+    }
+
     const order = {
       ref,
       createdAt: new Date().toISOString(),
@@ -1355,6 +1380,7 @@
       discountTotal,
       couponCode,
       couponDiscount,
+      loyaltyPhone,
       deliveryFee: effectiveFee,
       total,
       waveTxRef,

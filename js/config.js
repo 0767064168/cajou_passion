@@ -77,7 +77,6 @@ window.CAJOU_DEFAULT_CONFIG = {
     { id: "man-ouest", label: "Man, Duékoué, Danané & Ouest", fee: 3500, delay: "48h à 72h", isActive: true, sortOrder: 9 },
     { id: "abengourou-est", label: "Abengourou, Bondoukou & Est", fee: 3500, delay: "48h à 72h", isActive: true, sortOrder: 10 },
     { id: "autres-villes-ci", label: "Autres villes & localités de Côte d'Ivoire (Expédition gare)", fee: 3500, delay: "48h à 72h", isActive: true, sortOrder: 11 },
-    { id: "retrait-atelier", label: "Retrait à l'atelier (Sur rendez-vous)", fee: 0, delay: "Dès confirmation", isActive: true, sortOrder: 12 }
   ],
 
   // Promotions planifiées par période (désactivée par défaut jusqu'à activation dans admin.html)

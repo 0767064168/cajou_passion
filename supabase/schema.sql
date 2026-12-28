@@ -455,6 +455,40 @@ $$;
 revoke execute on function public.increment_coupon_use(text) from public, anon;
 grant execute on function public.increment_coupon_use(text) to authenticated;
 
+-- Table de fidélité créée avant create_order_secure afin que son type composite soit disponible.
+create table if not exists public.loyalty_members (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  phone text not null unique,
+  referral_code text not null unique,
+  points_balance integer not null default 0 check (points_balance >= 0),
+  lifetime_points integer not null default 0 check (lifetime_points >= 0),
+  referred_by text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.loyalty_transactions (
+  id uuid primary key default gen_random_uuid(),
+  member_id uuid not null references public.loyalty_members(id) on delete cascade,
+  order_ref text,
+  kind text not null check (kind in ('earned', 'redeemed', 'referral', 'adjustment')),
+  points integer not null,
+  description text not null default '',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.whatsapp_notifications (
+  id uuid primary key default gen_random_uuid(),
+  order_ref text,
+  phone text not null,
+  template text not null,
+  message text not null,
+  status text not null default 'pending' check (status in ('pending', 'sent', 'failed')),
+  created_at timestamptz not null default now()
+);
+
 -- Création atomique & sécurisée d'une commande (recalcule prix, promos, coupon, livraison & stock côté serveur)
 create or replace function public.create_order_secure(p_payload jsonb)
 returns jsonb
@@ -475,6 +509,9 @@ declare
       then lower(trim(coalesce(p_payload->>'paymentMethod', 'wave')))
     else 'wave'
   end;
+  v_loyalty_phone text := regexp_replace(trim(coalesce(p_payload->>'loyaltyPhone', '')), '[^0-9]', '', 'g');
+  v_loyalty_member public.loyalty_members%rowtype;
+  v_earned_points integer := 0;
   v_items_in jsonb := coalesce(p_payload->'items', '[]'::jsonb);
   v_items_out jsonb := '[]'::jsonb;
   v_item jsonb;
@@ -505,8 +542,12 @@ declare
   i integer;
   v_try integer := 0;
 begin
-  if length(v_name) < 2 or length(v_phone) < 6 or length(v_address) < 3 then
-    raise exception 'Informations client incomplètes (nom, téléphone, adresse requis).';
+  if length(v_name) < 2 or length(v_phone) < 6 then
+    raise exception 'Informations client incomplètes (nom et téléphone requis).';
+  end if;
+
+  if length(v_address) < 3 then
+    raise exception 'Adresse de livraison requise.';
   end if;
 
   if jsonb_typeof(v_items_in) <> 'array' or jsonb_array_length(v_items_in) = 0 then
@@ -669,13 +710,29 @@ begin
     coupon_code, coupon_discount, delivery_fee, total, wave_tx_ref,
     payment_method, payment_status, order_status, stock_decremented
   ) values (
-    v_ref, v_name, v_phone, v_zone.id, v_zone.label,
+    v_ref, v_name, v_phone, v_zone_id, v_zone.label,
     v_address, v_note, v_items_out,
     case when v_discount_total > 0 then v_orig_subtotal else v_after_promo_subtotal end,
     v_discount_total, v_coupon_code, v_coupon_discount, v_delivery_fee, v_total,
     v_wave_tx, v_payment_method, 'en_attente', 'nouvelle', true
   )
   returning * into v_inserted;
+
+  if v_loyalty_phone <> '' then
+    select * into v_loyalty_member
+    from public.loyalty_members
+    where phone = v_loyalty_phone;
+
+    if found then
+      v_earned_points := greatest(1, round(v_total / 100.0));
+      update public.loyalty_members
+      set points_balance = points_balance + v_earned_points,
+          lifetime_points = lifetime_points + v_earned_points
+      where id = v_loyalty_member.id;
+      insert into public.loyalty_transactions(member_id, order_ref, kind, points, description)
+      values (v_loyalty_member.id, v_ref, 'earned', v_earned_points, 'Points gagnés sur la commande');
+    end if;
+  end if;
 
   return jsonb_build_object(
     'id', v_inserted.id,
@@ -972,6 +1029,151 @@ revoke execute on function public.restore_order_stock(text) from public, anon;
 grant execute on function public.restore_order_stock(text) to authenticated;
 
 -- ----------------------------------------------------------------------------
+-- 6e. FIDELITE, PARRAINAGE & NOTIFICATIONS WHATSAPP
+-- ----------------------------------------------------------------------------
+create table if not exists public.loyalty_members (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  phone text not null unique,
+  referral_code text not null unique,
+  points_balance integer not null default 0 check (points_balance >= 0),
+  lifetime_points integer not null default 0 check (lifetime_points >= 0),
+  referred_by text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.loyalty_transactions (
+  id uuid primary key default gen_random_uuid(),
+  member_id uuid not null references public.loyalty_members(id) on delete cascade,
+  order_ref text,
+  kind text not null check (kind in ('earned', 'redeemed', 'referral', 'adjustment')),
+  points integer not null,
+  description text not null default '',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.whatsapp_notifications (
+  id uuid primary key default gen_random_uuid(),
+  order_ref text,
+  phone text not null,
+  template text not null,
+  message text not null,
+  status text not null default 'pending' check (status in ('pending', 'sent', 'failed')),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_loyalty_phone on public.loyalty_members(phone);
+create index if not exists idx_loyalty_referral on public.loyalty_members(referral_code);
+create index if not exists idx_whatsapp_notifications_order on public.whatsapp_notifications(order_ref, created_at desc);
+
+drop trigger if exists trg_loyalty_updated on public.loyalty_members;
+create trigger trg_loyalty_updated
+before update on public.loyalty_members
+for each row execute function public.set_updated_at();
+
+create or replace function public.ensure_loyalty_member(
+  p_name text,
+  p_phone text,
+  p_referral_code text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_phone text := regexp_replace(trim(coalesce(p_phone, '')), '[^0-9]', '', 'g');
+  v_name text := left(trim(coalesce(p_name, '')), 120);
+  v_ref text := upper(trim(coalesce(p_referral_code, '')));
+  v_member public.loyalty_members%rowtype;
+  v_referrer public.loyalty_members%rowtype;
+  v_code text;
+begin
+  if length(v_phone) < 6 then
+    return null;
+  end if;
+
+  select * into v_member from public.loyalty_members where phone = v_phone;
+  if not found then
+    loop
+      v_code := 'CP-' || upper(substr(md5(v_phone || clock_timestamp()::text), 1, 6));
+      exit when not exists (select 1 from public.loyalty_members where referral_code = v_code);
+    end loop;
+
+    if v_ref <> '' then
+      select * into v_referrer from public.loyalty_members where referral_code = v_ref;
+    end if;
+
+    insert into public.loyalty_members(full_name, phone, referral_code, referred_by)
+    values (v_name, v_phone, v_code, case when v_referrer.id is not null then v_referrer.referral_code else null end)
+    returning * into v_member;
+
+    if v_referrer.id is not null then
+      update public.loyalty_members
+      set points_balance = points_balance + 500,
+          lifetime_points = lifetime_points + 500
+      where id = v_referrer.id;
+      insert into public.loyalty_transactions(member_id, kind, points, description)
+      values (v_referrer.id, 'referral', 500, 'Filleul inscrit : ' || v_phone);
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'phone', v_member.phone,
+    'name', v_member.full_name,
+    'referralCode', v_member.referral_code,
+    'pointsBalance', v_member.points_balance,
+    'lifetimePoints', v_member.lifetime_points
+  );
+end;
+$$;
+
+grant execute on function public.ensure_loyalty_member(text, text, text) to anon, authenticated;
+
+create or replace function public.redeem_loyalty_points(
+  p_phone text,
+  p_points integer,
+  p_order_ref text default ''
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_phone text := regexp_replace(trim(coalesce(p_phone, '')), '[^0-9]', '', 'g');
+  v_points integer := greatest(0, coalesce(p_points, 0));
+  v_member public.loyalty_members%rowtype;
+begin
+  if v_points < 100 then
+    return 0;
+  end if;
+
+  select * into v_member
+  from public.loyalty_members
+  where phone = v_phone
+  for update;
+
+  if not found or v_member.points_balance < v_points then
+    return 0;
+  end if;
+
+  update public.loyalty_members
+  set points_balance = points_balance - v_points
+  where id = v_member.id;
+
+  insert into public.loyalty_transactions(member_id, order_ref, kind, points, description)
+  values (v_member.id, nullif(p_order_ref, ''), 'redeemed', -v_points, 'Utilisation de points');
+
+  return v_points;
+end;
+$$;
+
+grant execute on function public.redeem_loyalty_points(text, integer, text) to anon, authenticated;
+
+-- ----------------------------------------------------------------------------
 -- 7. ROW LEVEL SECURITY (RLS)
 -- ----------------------------------------------------------------------------
 alter table public.site_settings enable row level security;
@@ -983,6 +1185,9 @@ alter table public.orders enable row level security;
 alter table public.coupon_codes enable row level security;
 alter table public.faq_items enable row level security;
 alter table public.customer_reviews enable row level security;
+alter table public.loyalty_members enable row level security;
+alter table public.loyalty_transactions enable row level security;
+alter table public.whatsapp_notifications enable row level security;
 
 -- Privilèges explicites (moindre privilège : RLS reste actif sur toutes les tables)
 grant usage on schema public to anon, authenticated;
@@ -1009,7 +1214,10 @@ grant select, insert, update, delete on table
   public.orders,
   public.coupon_codes,
   public.faq_items,
-  public.customer_reviews
+  public.customer_reviews,
+  public.loyalty_members,
+  public.loyalty_transactions,
+  public.whatsapp_notifications
 to authenticated;
 
 -- admin_profiles & pending_admins
@@ -1126,6 +1334,24 @@ create policy "Public reads active reviews"
 drop policy if exists "Admin manages reviews" on public.customer_reviews;
 create policy "Admin manages reviews"
   on public.customer_reviews for all
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "Admin manages loyalty members" on public.loyalty_members;
+create policy "Admin manages loyalty members"
+  on public.loyalty_members for all
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "Admin manages loyalty transactions" on public.loyalty_transactions;
+create policy "Admin manages loyalty transactions"
+  on public.loyalty_transactions for all
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "Admin manages whatsapp notifications" on public.whatsapp_notifications;
+create policy "Admin manages whatsapp notifications"
+  on public.whatsapp_notifications for all
   using (public.is_admin())
   with check (public.is_admin());
 
@@ -1282,8 +1508,7 @@ insert into public.delivery_zones (id, label, fee, delay, is_active, sort_order)
   ('daloa-gagnoa', 'Daloa, Gagnoa, Issia & Centre-Ouest', 3000, '48h', true, 8),
   ('man-ouest', 'Man, Duékoué, Danané & Ouest', 3500, '48h à 72h', true, 9),
   ('abengourou-est', 'Abengourou, Bondoukou & Est', 3500, '48h à 72h', true, 10),
-  ('autres-villes-ci', 'Autres villes & localités de Côte d''Ivoire (Expédition gare)', 3500, '48h à 72h', true, 11),
-  ('retrait-atelier', 'Retrait à l''atelier (Sur rendez-vous)', 0, 'Dès confirmation', true, 12)
+  ('autres-villes-ci', 'Autres villes & localités de Côte d''Ivoire (Expédition gare)', 3500, '48h à 72h', true, 11)
 on conflict (id) do nothing;
 
 insert into public.faq_items (id, question, answer, is_active, sort_order) values

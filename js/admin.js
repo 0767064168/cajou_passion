@@ -62,6 +62,32 @@
     toastTimer = setTimeout(() => (el.innerHTML = ""), 2800);
   }
 
+  function notifyWhatsAppStatus(order, status) {
+    if (!order?.customer?.phone) return;
+    const labels = {
+      confirmee: "confirmée",
+      en_preparation: "en cours de préparation",
+      expediee: "expédiée",
+      livree: "livrée",
+      annulee: "annulée"
+    };
+    const label = labels[status];
+    if (!label) return;
+    const phone = String(order.customer.phone).replace(/\D/g, "");
+    const message = `Bonjour ${order.customer.name || ""}, votre commande ${order.ref} est ${label}. Merci pour votre confiance — Cajou Passion.`;
+    const url = `https://wa.me/${phone.startsWith("225") ? phone : `225${phone}`}?text=${encodeURIComponent(message)}`;
+    if (Store.client) {
+      Store.client.from("whatsapp_notifications").insert({
+        order_ref: order.ref,
+        phone,
+        template: `order_${status}`,
+        message,
+        status: "pending"
+      }).then(() => {});
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
   /* --------------------------------------------------------------------------
    * Auth & Bootstrap
    * ------------------------------------------------------------------------ */
@@ -133,6 +159,7 @@
     reviews: "Avis clients & Témoignages",
     faq: "Gestion de la FAQ",
     admins: "Administrateurs & Sécurité",
+    loyalty: "Fidélité & Parrainage",
     settings: "Contenu du site & Paiements"
   };
 
@@ -163,6 +190,7 @@
     else if (state.view === "reviews") renderReviewsAdmin(content);
     else if (state.view === "faq") renderFaqAdmin(content);
     else if (state.view === "admins") renderAdmins(content);
+    else if (state.view === "loyalty") renderLoyalty(content);
     else if (state.view === "settings") renderSettings(content);
   }
 
@@ -1875,6 +1903,7 @@
           }
           await refreshData();
           renderOrders(el);
+          if (ord) notifyWhatsAppStatus(ord, nextStatus);
           toast(`Statut mis à jour${stockMsg} — message WhatsApp prêt ✓`);
         } catch (err) {
           toast("Erreur : " + err.message);
@@ -2444,6 +2473,34 @@
     });
 
     await loadAdminsTable();
+  }
+
+  async function renderLoyalty(el) {
+    el.innerHTML = `<div class="panel"><div class="panel-head"><h3>Chargement du programme de fidélité...</h3></div></div>`;
+    if (!Store.client) {
+      el.innerHTML = `<div class="panel"><div class="panel-head"><h3>Fidélité & Parrainage</h3></div><p>Les membres locaux sont disponibles uniquement en mode démo. Connectez Supabase pour gérer les points.</p></div>`;
+      return;
+    }
+    const { data, error } = await Store.client
+      .from("loyalty_members")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (error) {
+      el.innerHTML = `<div class="notice-box err">Impossible de charger les membres : ${esc(error.message)}</div>`;
+      return;
+    }
+    const members = data || [];
+    el.innerHTML = `
+      <div class="panel">
+        <div class="panel-head">
+          <div><h3>Programme de fidélité (${members.length})</h3><p class="hint" style="margin:2px 0 0;">1 point par tranche de 100 FCFA dépensés. Parrainage : 500 points au filleul inscrit.</p></div>
+        </div>
+        ${members.length ? `
+          <div class="table-wrap"><table><thead><tr><th>Client</th><th>Téléphone</th><th>Code</th><th>Solde</th><th>Total gagné</th><th>Parrainé par</th></tr></thead>
+          <tbody>${members.map((m) => `<tr><td><strong>${esc(m.full_name)}</strong></td><td>${esc(m.phone)}</td><td><span class="code-pill">${esc(m.referral_code)}</span></td><td class="tabular">${m.points_balance} pts</td><td class="tabular">${m.lifetime_points} pts</td><td>${esc(m.referred_by || "—")}</td></tr>`).join("")}</tbody></table></div>`
+          : `<p style="color:var(--ink-muted);">Aucun membre fidèle pour le moment.</p>`}
+      </div>`;
   }
 
   /* --------------------------------------------------------------------------
