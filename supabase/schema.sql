@@ -1173,6 +1173,41 @@ $$;
 
 grant execute on function public.redeem_loyalty_points(text, integer, text) to anon, authenticated;
 
+-- Liste de fidélité réservée aux administrateurs.
+-- Cette RPC évite d'exposer directement les données des membres au frontend.
+create or replace function public.list_loyalty_members_for_admin(p_limit integer default 500)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_limit integer := least(greatest(coalesce(p_limit, 500), 1), 500);
+begin
+  if not public.is_admin() then
+    raise exception 'Accès réservé aux administrateurs.';
+  end if;
+
+  return coalesce(
+    (
+      select jsonb_agg(row_to_json(m))
+      from (
+        select id, full_name, phone, referral_code, points_balance, lifetime_points,
+               referred_by, is_active, created_at, updated_at
+        from public.loyalty_members
+        order by created_at desc
+        limit v_limit
+      ) m
+    ),
+    '[]'::jsonb
+  );
+end;
+$$;
+
+revoke execute on function public.list_loyalty_members_for_admin(integer) from public, anon;
+grant execute on function public.list_loyalty_members_for_admin(integer) to authenticated;
+
 -- ----------------------------------------------------------------------------
 -- 7. ROW LEVEL SECURITY (RLS)
 -- ----------------------------------------------------------------------------
@@ -1218,6 +1253,13 @@ grant select, insert, update, delete on table
   public.loyalty_members,
   public.loyalty_transactions,
   public.whatsapp_notifications
+to authenticated;
+
+-- Garantit les privilèges même si le schéma a été appliqué avant
+-- l'ajout du module de fidélité.
+grant select, insert, update, delete on table
+  public.loyalty_members,
+  public.loyalty_transactions
 to authenticated;
 
 -- admin_profiles & pending_admins
