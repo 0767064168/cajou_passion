@@ -104,7 +104,7 @@
     } else {
       box.innerHTML = `
         <div class="notice-box warn">
-          Connexion serveur non configurée. Utilisez <strong>Ouvrir en mode Aperçu local</strong> pour tester.
+          Connexion serveur Supabase non configurée. Vérifiez <code>js/supabase-config.js</code> pour activer l'accès administrateur.
         </div>`;
       if (submitBtn) submitBtn.disabled = true;
     }
@@ -116,8 +116,7 @@
     document.getElementById("adminShell").hidden = false;
 
     document.getElementById("sidebarUserEmail").textContent = session.email || "admin";
-    document.getElementById("connectionBadge").textContent =
-      session.mode === "supabase" ? "Supabase connecté ✓" : "Aperçu local (Démo)";
+    document.getElementById("connectionBadge").textContent = "Supabase connecté ✓";
 
     await refreshData();
     renderView();
@@ -2481,11 +2480,7 @@
       el.innerHTML = `<div class="panel"><div class="panel-head"><h3>Fidélité & Parrainage</h3></div><p>Les membres locaux sont disponibles uniquement en mode démo. Connectez Supabase pour gérer les points.</p></div>`;
       return;
     }
-    const { data, error } = await Store.client
-      .from("loyalty_members")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(500);
+    const { data, error } = await Store.client.rpc("list_loyalty_members_for_admin", { p_limit: 500 });
     if (error) {
       el.innerHTML = `<div class="notice-box err">Impossible de charger les membres : ${esc(error.message)}</div>`;
       return;
@@ -2844,10 +2839,6 @@
       }
     });
 
-    document.getElementById("enterDemoBtn")?.addEventListener("click", async () => {
-      await enterDashboard(Store.enterLocalDemo());
-    });
-
     document.getElementById("forgotPasswordBtn")?.addEventListener("click", async () => {
       const errEl = document.getElementById("authError");
       const email = document.getElementById("loginEmail")?.value.trim() || "";
@@ -2887,7 +2878,7 @@
     });
 
     const existing = await Store.getSession();
-    if (existing) {
+    if (existing && existing.mode === "supabase") {
       await enterDashboard(existing);
     }
   }

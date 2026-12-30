@@ -1054,13 +1054,13 @@
   }
 
   /* --------------------------------------------------------------------------
-   * Auth Admin (Supabase Auth ou Mode Aperçu local)
+   * Auth Admin (Supabase Auth uniquement)
    * ------------------------------------------------------------------------ */
   async function getSession() {
-    if (!client) {
-      const demo = localStorage.getItem(LOCAL_KEYS.demoSession);
-      return demo ? { mode: "local", email: "apercu@cajoupassion.ci" } : null;
-    }
+    try {
+      localStorage.removeItem(LOCAL_KEYS.demoSession);
+    } catch {}
+    if (!client) return null;
     const { data } = await client.auth.getSession();
     if (!data?.session?.user) return null;
     return {
@@ -1089,18 +1089,15 @@
     return { mode: "supabase", user: data.user, email: data.user.email, profile };
   }
 
-  function enterLocalDemo() {
-    localStorage.setItem(LOCAL_KEYS.demoSession, "1");
-    return { mode: "local", email: "apercu@cajoupassion.ci" };
-  }
-
   async function signOut() {
-    localStorage.removeItem(LOCAL_KEYS.demoSession);
+    try {
+      localStorage.removeItem(LOCAL_KEYS.demoSession);
+    } catch {}
     if (client) await client.auth.signOut();
   }
 
   async function requestPasswordReset(email) {
-    if (!client) throw new Error("Connexion au serveur non disponible en mode Aperçu local.");
+    if (!client) throw new Error("Connexion au serveur Supabase non configurée.");
     const cleanEmail = String(email || "").trim();
     if (!cleanEmail) throw new Error("Veuillez saisir votre email administrateur.");
     const redirectTo =
@@ -1765,7 +1762,6 @@
     listAdmins,
     createAdminAccount,
     removeAdmin,
-    enterLocalDemo,
     signOut,
     saveProduct,
     deleteProduct,
